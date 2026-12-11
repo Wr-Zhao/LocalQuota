@@ -9,7 +9,7 @@ import struct
 import sys
 import tempfile
 import fcntl
-import select, contextlib
+import select, contextlib, time
 
 ORIGIN='chrome-extension://alhldpacdmfagjkkcofabfaimmpodagc/'
 BASE=Path.home()/'Library/Application Support/LocalQuota'
@@ -104,12 +104,63 @@ def limit(data,weekly,now):
     if reset<now: reset=now
     return dict(pct=100-used,reset=reset.timestamp())
 
+def refresh_request():
+    path=BASE/'refresh.request'
+    try:
+        with path.open() as f:
+            if time.time()-os.fstat(f.fileno()).st_mtime>90: return None
+            request=json.load(f)
+        if not isinstance(request,dict) or not re.fullmatch(r'[a-f0-9-]{36}',request.get('id','')):
+            return None
+        return request
+    except (OSError, ValueError, TypeError):
+        return None
+
+def refresh_ack():
+    try: return json.loads((BASE/'refresh.ack').read_text()).get('id')
+    except (OSError, ValueError, AttributeError): return None
+
+def actual_slot(path):
+    m=re.fullmatch(r'/u/(\d{1,2})/usage/?',path)
+    return int(m[1]) if m else None
+
 def handle(msg):
-    rows=[x for x in accounts() if x['enabled']]
+    all_rows=accounts()
+    rows=[x for x in all_rows if x['enabled']]
+    if msg.get('op')=='claim':
+        request=refresh_request()
+        if (not request or request['id']!=msg.get('id') or request['id']==refresh_ack()
+            or ('wakeSlot' in request)!=bool(msg.get('wake'))
+            or not any(request.get('account') in (None,r['account']) for r in rows)):
+            return dict(status='interrupted')
+        save(BASE/'refresh.ack',dict(id=request['id']))
+        return dict(status='ok',account=request.get('account'),wakeSlot=request.get('wakeSlot'))
     if msg.get('op')=='config':
         try: interval=int((BASE/'interval').read_text())
         except (OSError,ValueError): interval=10
-        return dict(slots=[x['slot'] for x in rows],interval=interval if interval in (0,10,15,30) else 10)
+        result=dict(slots=[x['slot'] for x in rows],interval=interval if interval in (0,3,5,10,15,30) else 10)
+        if msg.get('bindings'):
+            result['bindings']=[dict(slot=r['slot'],account=r['account']) for r in rows]
+        return result
+    if msg.get('op')=='relocate':
+        proposals={e['account']:(e['from'],actual_slot(e['pathname'])) for e in msg['locations']}
+        moving={r['account']:proposals[r['account']][1] for r in rows
+                if r['account'] in proposals and proposals[r['account']][0]==r['slot']
+                and proposals[r['account']][1] not in (None,r['slot'])}
+        # Resolve independent moves and permutations without displacing disabled bindings.
+        for key,slot in list(moving.items()):
+            if list(moving.values()).count(slot)>1:
+                for other in [k for k,v in moving.items() if v==slot]: moving.pop(other)
+        while True:
+            occupied={r['slot'] for r in all_rows if r['account'] not in moving}
+            remaining={k:v for k,v in moving.items() if v not in occupied}
+            if remaining==moving: break
+            moving=remaining
+        if moving:
+            for r in all_rows:
+                if r['account'] in moving: r['slot']=moving[r['account']]
+            persist(all_rows,browser())
+        return dict(status='ok')
     if msg.get('op')=='reorder':
         # Require a complete, unambiguous permutation of the enabled bindings.
         # A default account shown for multiple URLs is never sufficient evidence.
@@ -125,11 +176,16 @@ def handle(msg):
             if r['enabled']: r['slot']=mapping[r['account']]
         persist(all_rows,browser())
         return dict(status='ok')
-    item=next((x for x in rows if x['slot']==msg.get('slot')),None)
+    key=msg.get('account')
+    item=next((x for x in rows if x['account']==key),None) if key and (
+        msg.get('op')=='issue' or 'pathname' in msg
+    ) else next((x for x in rows if x['slot']==msg.get('slot')),None)
     if msg.get('op')=='issue' and item and msg.get('code') in ISSUES:
         save(issue(item['account']),msg['code'])
         return dict(status='ok')
     if msg.get('op')!='save' or not item or msg.get('account')!=item['account']: return dict(status='account')
+    if 'pathname' in msg and not re.fullmatch(r'/(?:u/\d+/)?usage/?',msg['pathname']):
+        return dict(status='format')
     now=dt.datetime.now()
     pair=dict(short=limit(msg['short'],False,now),week=limit(msg['week'],True,now),at=now.timestamp(),source='web')
     save(cache(item['account']),pair)
@@ -142,38 +198,53 @@ def send(obj):
     sys.stdout.buffer.flush()
 
 def watch():
-    # Kernel events only. Stop when Chrome closes the pipe or the binding is removed.
-    request=BASE/'refresh.request'
+    # Flush a heartbeat even when filesystem events keep the directory busy.
     prefs=BASE/'interval'
     def stamp(path):
         try: return path.stat().st_mtime_ns
         except FileNotFoundError: return 0
     def config_stamp():
         return (stamp(BASE/CONFIG),stamp(prefs))
-    with (BASE/'watch.lock').open('a') as connection:
+    def connection_changed():
+        if BASE.exists():
+            with contextlib.suppress(OSError):
+                save(BASE/'.watch.state',time.time_ns())
+    with contextlib.ExitStack() as stack:
+        stack.callback(connection_changed)
+        connection=stack.enter_context((BASE/'watch.lock').open('a'))
         fcntl.flock(connection,fcntl.LOCK_SH)
         fd=os.open(BASE,os.O_RDONLY)
         try:
             stamp0=config_stamp()
-            previous=stamp(request)
+            previous=None
             with contextlib.closing(select.kqueue()) as q:
                 events=[select.kevent(fd,filter=select.KQ_FILTER_VNODE,flags=select.KQ_EV_ADD|select.KQ_EV_CLEAR,fflags=select.KQ_NOTE_WRITE),
                         select.kevent(0,filter=select.KQ_FILTER_READ,flags=select.KQ_EV_ADD)]
                 q.control(events,0,0)
+                def deliver():
+                    nonlocal previous
+                    request=refresh_request()
+                    if request and 'wakeSlot' not in request:
+                        current=request['id']
+                        if current!=previous and current!=refresh_ack():
+                            previous=current
+                            send({'refresh':current})
+                connection_changed()
                 send({'ready':True})
+                deliver()
+                heartbeat=time.monotonic()+20
                 while (BASE/CONFIG).exists():
-                    changed=q.control([],2,None)
+                    changed=q.control([],2,max(0,heartbeat-time.monotonic()))
                     if any(ev.filter==select.KQ_FILTER_READ for ev in changed): return
                     if not (BASE/CONFIG).exists(): return
                     latest=config_stamp()
                     if latest!=stamp0:
                         stamp0=latest
                         send({'configure':True})
-                    current=stamp(request)
-                    if current and current!=previous:
-                        previous=current
-                        save(BASE/'refresh.ack',{})
-                        send({'refresh':True})
+                    deliver()
+                    if time.monotonic()>=heartbeat:
+                        send({'ping':True})
+                        heartbeat=time.monotonic()+20
         finally:
             os.close(fd)
 

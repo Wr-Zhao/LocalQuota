@@ -1,4 +1,4 @@
-import json, os, re, subprocess, time, datetime
+import json, os, re, subprocess, sys, time, datetime
 from pathlib import Path
 home=Path.home()
 def antigravity():
@@ -94,6 +94,7 @@ def codex():
 if __name__=='__main__':
     out={}
     for name,fn in [('codex',codex),('gemini',gemini)]:
+        if len(sys.argv)>1 and sys.argv[1]!=name: continue
         try: out[name]=fn()
         except Exception: out[name]=None
     print(json.dumps(out,allow_nan=False))

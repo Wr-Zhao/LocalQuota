@@ -47,67 +47,212 @@ final class Model: ObservableObject {
   @Published var ag: Pair?
   @Published var online = false
   @Published var busy = false
-  @Published var requested = false
-  @Published var notice = ""
-  func manualRefresh() {
-    guard !requested else { return }
-    requested = true
-    let start = Date().timeIntervalSince1970
-    let dir = GeminiPanel.file.deletingLastPathComponent()
-    let web = !active.isEmpty
-    if web {
-      try? Data(UUID().uuidString.utf8).write(
-        to: dir.appendingPathComponent("refresh.request"), options: .atomic)
-    }
-    notice = web ? "正在请求同步…" : "正在刷新…"
-    refresh()
+  @Published private(set) var webPending: Set<String> = []
+  @Published private var webFailures: [String: WebFailure] = [:]
+  @Published private(set) var webSucceeded: Set<String> = []
+  @Published private(set) var manualLocal = false
 
-    func check(_ step: Int) {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-        guard let self else { return }
-        if web { self.accounts = GeminiPanel.accounts() }
-        let count = self.active.count
-        let fresh = self.active.filter { ($0.pair?.at ?? 0) >= start }.count
-        let failed = self.active.filter { $0.issueAt >= start }
-        let ack =
-          (try? dir.appendingPathComponent("refresh.ack").resourceValues(forKeys: [
-            .contentModificationDateKey
-          ]).contentModificationDate?.timeIntervalSince1970) ?? 0
-        if web && fresh + failed.count < count
-          && (step < 3 || (ack >= start - 0.1 && step < min(360, 85 * count)))
-        {
-          check(step + 1)
-          return
-        }
-        self.now = Date().timeIntervalSince1970
-        self.notice =
-          !web || count == 0
-          ? "已检查本机记录"
-          : fresh == count
-            ? "已同步" : ack < start - 0.1 ? "扩展未连接 · 右键查看" : (failed.first?.issue ?? "部分账号未更新")
-        self.requested = false
-        let message = self.notice
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-          if self?.notice == message { self?.notice = "" }
-        }
+  private struct WebRefresh: Encodable {
+    let id: String
+    let account: String?
+    let wakeSlot: Int?
+  }
+  private struct WebFailure {
+    let message: String
+    let at: Double
+  }
+  private struct WebProgress {
+    let id: String
+    let started: Double
+    let timeout: Double
+  }
+  private var webProgress: WebProgress?
+  private var webTimeout: DispatchWorkItem?
+  private var directorySource: DispatchSourceFileSystemObject?
+  private var directoryReload: DispatchWorkItem?
+  private var pendingRefresh = false
+  private var lastUnacknowledged: String?
+
+  func webIssue(_ row: WebAccount) -> String? {
+    webFailures[row.account]?.message ?? row.issue
+  }
+
+  var refreshing: Bool { manualLocal || !webPending.isEmpty }
+
+  func manualRefresh(account: String? = nil) {
+    if account == nil { refresh(manual: true) }
+    reloadWeb()
+    let rows = active.filter { account == nil || $0.account == account }
+    guard let first = rows.first else { return }
+    let start = Date().timeIntervalSince1970
+    if let progress = webProgress, !webPending.isEmpty, start - progress.started < 3 { return }
+
+    let unacknowledged = lastUnacknowledged.map { !acknowledged($0) } ?? false
+    let wake = !GeminiPanel.connected || unacknowledged
+    let id = UUID().uuidString.lowercased()
+    let keys = Set(rows.map(\.account))
+    webTimeout?.cancel()
+    webProgress = nil
+    webPending = []
+    for key in keys { webFailures.removeValue(forKey: key) }
+    webSucceeded.subtract(keys)
+    if !GeminiPanel.browserRunning {
+      failWeb(keys, "请先打开 " + GeminiPanel.browser)
+      return
+    }
+    let request = WebRefresh(id: id, account: account, wakeSlot: wake ? first.slot : nil)
+    do {
+      try ensureDirectory()
+      try JSONEncoder().encode(request).write(
+        to: GeminiPanel.dir.appendingPathComponent("refresh.request"), options: .atomic)
+    } catch {
+      failWeb(keys, "无法写入同步请求")
+      return
+    }
+    lastUnacknowledged = id
+    webProgress = WebProgress(id: id, started: start, timeout: Double((rows.count + 1) / 2) * 84 + 5)
+    webPending = keys
+    scheduleWebCheck(id, in: wake ? 20 : 6)
+    if wake {
+      let command = Process()
+      command.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+      command.arguments = ["-g", "-b", GeminiPanel.browserID,
+        "https://gemini.google.com/u/\(first.slot)/usage?hl=zh-CN#lq-sync=\(id)"]
+      command.terminationHandler = { [weak self] process in
+        guard process.terminationStatus != 0 else { return }
+        DispatchQueue.main.async { self?.wakeFailed(id) }
+      }
+      do { try command.run() } catch { wakeFailed(id) }
+    }
+  }
+
+  private func acknowledged(_ id: String) -> Bool {
+    guard let data = try? Data(contentsOf: GeminiPanel.dir.appendingPathComponent("refresh.ack")),
+      let ack = try? JSONDecoder().decode([String: String].self, from: data)
+    else { return false }
+    return ack["id"] == id
+  }
+
+  private func wakeFailed(_ id: String) {
+    guard webProgress?.id == id else { return }
+    failWeb(webPending, "无法打开 " + GeminiPanel.browser)
+  }
+
+  private func failWeb(_ keys: Set<String>, _ issue: String) {
+    let failure = WebFailure(message: issue, at: Date().timeIntervalSince1970)
+    for key in keys { webFailures[key] = failure }
+    webPending.subtract(keys)
+    if webPending.isEmpty {
+      webTimeout?.cancel()
+      webTimeout = nil
+      webProgress = nil
+    }
+  }
+
+  private func scheduleWebCheck(_ id: String, in delay: Double) {
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, let progress = self.webProgress, progress.id == id else { return }
+      self.reloadWeb()
+      guard !self.webPending.isEmpty else { return }
+      let remaining = progress.timeout - (Date().timeIntervalSince1970 - progress.started)
+      if !self.acknowledged(id) {
+        self.failWeb(self.webPending, "扩展未响应 · 点击重试")
+      } else if remaining <= 0 {
+        self.failWeb(self.webPending, "网页超时")
+      } else {
+        self.scheduleWebCheck(id, in: remaining)
       }
     }
-    check(1)
+    webTimeout = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func ensureDirectory() throws {
+    try FileManager.default.createDirectory(at: GeminiPanel.dir, withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+  }
+
+  private func watchDirectory() {
+    try? ensureDirectory()
+    let fd = open(GeminiPanel.dir.path, O_EVTONLY)
+    guard fd >= 0 else { return }
+    let source = DispatchSource.makeFileSystemObjectSource(
+      fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
+    source.setCancelHandler { close(fd) }
+    source.setEventHandler { [weak self] in
+      guard let self, let current = self.directorySource else { return }
+      if current.data.contains(.delete) || current.data.contains(.rename) {
+        current.cancel()
+        self.directorySource = nil
+        self.watchDirectory()
+      }
+      self.directoryReload?.cancel()
+      let work = DispatchWorkItem { [weak self] in self?.reloadWeb() }
+      self.directoryReload = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150), execute: work)
+    }
+    directorySource = source
+    source.resume()
+  }
+
+  func reloadWeb() {
+    let rows = GeminiPanel.accounts()
+    accounts = rows
+    bound = GeminiPanel.bound
+    interval = GeminiPanel.interval
+    let enabled = Set(active.map(\.account))
+    webPending.formIntersection(enabled)
+    webSucceeded.formIntersection(enabled)
+    webFailures = webFailures.filter { pair in
+      guard let row = rows.first(where: { $0.enabled && $0.account == pair.key }) else { return false }
+      return (row.pair?.at ?? 0) <= pair.value.at && row.issueAt <= pair.value.at
+    }
+    if let progress = webProgress {
+      for row in active where webPending.contains(row.account) {
+        if (row.pair?.at ?? 0) >= progress.started && row.issueAt <= (row.pair?.at ?? 0) {
+          webPending.remove(row.account)
+          webSucceeded.insert(row.account)
+        } else if row.issueAt >= progress.started {
+          webPending.remove(row.account)
+        }
+      }
+      if webPending.isEmpty {
+        webTimeout?.cancel()
+        webTimeout = nil
+        webProgress = nil
+      }
+    }
+    now = Date().timeIntervalSince1970
+    updated?()
+  }
+
+  deinit {
+    timer?.invalidate()
+    directorySource?.cancel()
+    directoryReload?.cancel()
+    webTimeout?.cancel()
   }
   @Published var now = Date().timeIntervalSince1970
   @Published var top = false
   var updated: (() -> Void)?
   var timer: Timer?
   func start() {
+    watchDirectory()
+    reloadWeb()
     refresh()
     timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+      if self?.directorySource == nil { self?.watchDirectory() }
+      self?.reloadWeb()
       self?.refresh()
     }
     timer?.tolerance = 4
   }
   private var generation = 0
-  func refresh() {
-    guard !busy, let url = Bundle.main.url(forResource: "usage", withExtension: "py") else {
+  func refresh(manual: Bool = false) {
+    guard let url = Bundle.main.url(forResource: "usage", withExtension: "py") else { return }
+    if manual { manualLocal = true }
+    if busy {
+      if manual { pendingRefresh = true }
       return
     }
     generation += 1
@@ -116,53 +261,80 @@ final class Model: ObservableObject {
     DispatchQueue.main.asyncAfter(deadline: .now() + 21) { [weak self] in
       guard let self, self.busy, self.generation == round else { return }
       self.generation += 1
-      self.busy = false
       self.online = false
-      self.updated?()
+      self.finishLocalRefresh()
     }
     now = Date().timeIntervalSince1970
-    DispatchQueue.global(qos: .utility).async {
-      let p = Process()
-      let pipe = Pipe()
-      p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-      p.arguments = ["-I", "-B", url.path]
-      p.standardOutput = pipe
-      p.standardError = FileHandle.nullDevice
-      var value: Reading?
-      do {
-        try p.run()
-        let watchdog = DispatchWorkItem {
-          if p.isRunning {
-            p.terminate()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
-              if p.isRunning { kill(p.processIdentifier, SIGKILL) }
-            }
-          }
-        }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 18, execute: watchdog)
-        defer { watchdog.cancel() }
-        let d = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        value = try JSONDecoder().decode(Reading.self, from: d)
-      } catch {}
-      let result = value
-      let bound = GeminiPanel.bound
-      let panel = bound ? nil : GeminiPanel.readOpenPanel()
-      DispatchQueue.main.async {
-        guard self.generation == round else { return }
-        self.accounts = GeminiPanel.accounts()
-        self.bound = GeminiPanel.bound
-        if !self.bound, let panel {
+    if !bound {
+      DispatchQueue.global(qos: .utility).async { [weak self] in
+        guard let panel = GeminiPanel.readOpenPanel() else { return }
+        DispatchQueue.main.async {
+          guard let self, !self.bound, (self.standalone?.at ?? 0) <= panel.at else { return }
           self.standalone = panel
           try? GeminiPanel.save(panel)
+          self.updated?()
         }
-        if let result { self.cx = result.codex }
-        self.online = result?.gemini != nil
-        if let ag = result?.gemini { self.ag = ag }
-        self.now = Date().timeIntervalSince1970
-        self.busy = false
-        self.updated?()
       }
     }
+    let jobs = DispatchGroup()
+    for source in ["codex", "gemini"] {
+      jobs.enter()
+      DispatchQueue.global(qos: .utility).async {
+        let result = Self.readLocal(source, script: url)
+        DispatchQueue.main.async {
+          defer { jobs.leave() }
+          guard self.generation == round else { return }
+          if source == "codex" {
+            if let result { self.cx = result.codex }
+          } else {
+            self.online = result?.gemini != nil
+            if let ag = result?.gemini { self.ag = ag }
+          }
+          self.now = Date().timeIntervalSince1970
+          self.updated?()
+        }
+      }
+    }
+    jobs.notify(queue: .main) {
+      if self.generation == round { self.finishLocalRefresh() }
+    }
+  }
+
+  private static func readLocal(_ source: String, script: URL) -> Reading? {
+    let process = Process()
+    let pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    process.arguments = ["-I", "-B", script.path, source]
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    do {
+      try process.run()
+      let watchdog = DispatchWorkItem {
+        if process.isRunning {
+          process.terminate()
+          DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+          }
+        }
+      }
+      DispatchQueue.global().asyncAfter(deadline: .now() + 18, execute: watchdog)
+      defer { watchdog.cancel() }
+      let data = pipe.fileHandleForReading.readDataToEndOfFile()
+      process.waitUntilExit()
+      return try JSONDecoder().decode(Reading.self, from: data)
+    } catch {
+      return nil
+    }
+  }
+
+  private func finishLocalRefresh() {
+    busy = false
+    if pendingRefresh {
+      pendingRefresh = false
+      refresh()
+    } else {
+      manualLocal = false
+    }
+    updated?()
   }
 }

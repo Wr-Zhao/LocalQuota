@@ -1,4 +1,4 @@
-import base64, datetime as dt, hashlib, json, os, struct, subprocess, tempfile, unittest
+import base64, datetime as dt, hashlib, json, os, struct, subprocess, tempfile, unittest, uuid
 from pathlib import Path
 import bridge as b
 
@@ -79,6 +79,29 @@ class Tests(unittest.TestCase):
         (b.BASE/'interval').write_text('0')
         self.assertEqual(b.handle(dict(op='config'))['interval'],0)
         with self.assertRaises(ValueError): b.bind('one@example.org',0,'One','../../other')
+    def test_hash_first_save_and_safe_relocation(self):
+        m=dict(self.msg(0),slot=1,pathname='/u/2/usage')
+        self.assertEqual(b.handle(m)['status'],'ok')
+        self.assertTrue(b.cache(self.keys[0]).exists())
+        self.assertFalse(b.cache(self.keys[1]).exists())
+        b.change('--toggle',self.keys[1])
+        for path in ['/u/1/usage','/usage','/u/2/usage']:
+            b.handle(dict(op='relocate',locations=[{'account':self.keys[0],'from':0,'pathname':path}]))
+            self.assertEqual(b.accounts()[0]['slot'],2 if path==m['pathname'] else 0)
+        b.change('--toggle',self.keys[0])
+        self.assertEqual(b.handle(m)['status'],'account')
+
+    def test_request_claim_is_targeted_and_one_time(self):
+        request=b.BASE/'refresh.request'
+        key=str(uuid.uuid4())
+        b.save(request,dict(id=key,account=self.keys[1],wakeSlot=1))
+        self.assertEqual(b.handle(dict(op='claim',id=key))['status'],'interrupted')
+        self.assertEqual(b.handle(dict(op='claim',id=str(uuid.uuid4()),wake=True))['status'],'interrupted')
+        self.assertEqual(b.handle(dict(op='claim',id=key,wake=True)),
+                         dict(status='ok',account=self.keys[1],wakeSlot=1))
+        self.assertEqual(b.handle(dict(op='claim',id=key,wake=True))['status'],'interrupted')
+        self.assertEqual(b.refresh_ack(),key)
+
     def test_protocol(self):
         env=dict(os.environ,HOME=str(b.BASE.parent))
         raw=b'{"op":"config"}'

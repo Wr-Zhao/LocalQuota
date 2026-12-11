@@ -48,11 +48,11 @@ console.log('Meridiem, calendar and malformed reset tests passed');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const timers=new Map(), replies=[];
-let listener, notify, disconnected=false, reads=0;
-const page={...doc,querySelectorAll:()=>{reads++;return doc.querySelectorAll();}};
+let notify, disconnected=false, reads=0;
+const page={...doc,addEventListener(){},querySelectorAll:()=>{reads++;return doc.querySelectorAll();}};
 vm.runInNewContext(fs.readFileSync('extension/usage.js','utf8'),{
-  document:page,location:{pathname:'/u/1/usage'},
-  chrome:{runtime:{id:'test',onMessage:{addListener:fn=>{listener=fn;}}}},
+  document:page,location:{pathname:'/u/1/usage',hash:''},
+  chrome:{runtime:{async sendMessage(msg){replies.push(msg);}}},
   MutationObserver:class {
     constructor(fn){notify=fn;}
     observe(){}
@@ -63,18 +63,30 @@ vm.runInNewContext(fs.readFileSync('extension/usage.js','utf8'),{
   TextEncoder, crypto:require('node:crypto').webcrypto
 });
 (async()=>{
-  assert.equal(listener('quota',{id:'test'},r=>replies.push(r)),true);
+  function runNext() {
+    const next=[...timers.keys()].find(fn=>timers.get(fn)===180);
+    assert.ok(next);
+    timers.delete(next);
+    next();
+  }
   items[2]='Current usage 10% used Resets at 9 PM';
   notify();notify();notify();
-  const pending=[...timers.keys()].filter(fn=>timers.get(fn)===180);
-  assert.equal(pending.length,1);
-  timers.delete(pending[0]);
-  pending[0]();
+  assert.equal([...timers.values()].filter(ms=>ms===180).length,1);
+  runNext();
+  items[2]='Current usage 21% used Resets at 9 PM';
+  runNext();
+  await Promise.resolve();
+  assert.equal(replies.length,0);
+  runNext();
+  runNext();
   for(let i=0;i<50 && !replies.length;i++) await new Promise(resolve=>setTimeout(resolve,10));
-  assert.equal(reads,2);
+  assert.equal(reads,5);
   assert.equal(replies.length,1);
-  assert.equal(replies[0].account,require('node:crypto').createHash('sha256').update('a@example.org').digest('hex'));
-  assert.ok(!('email' in replies[0]));
+  assert.equal(replies[0].type,'usage-result');
+  assert.equal(replies[0].pathname,'/u/1/usage');
+  assert.equal(replies[0].data.short.used,21);
+  assert.equal(replies[0].data.account,require('node:crypto').createHash('sha256').update('a@example.org').digest('hex'));
+  assert.ok(!('email' in replies[0].data));
   assert.ok(disconnected && !timers.size);
-  console.log('Page observer, cleanup and account digest passed');
+  console.log('Page push, stable readings and account digest passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

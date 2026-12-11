@@ -21,13 +21,12 @@
   "content_scripts": [
     {
       "matches": [
-        "https://gemini.google.com/usage*",
-        "https://gemini.google.com/u/*/usage*"
+        "https://gemini.google.com/*"
       ],
       "js": [
         "usage.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_end"
     }
   ]
 }

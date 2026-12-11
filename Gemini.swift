@@ -28,6 +28,17 @@ enum GeminiPanel {
     }
     return try? JSONDecoder().decode(Bindings.self, from: data)
   }
+  static var browser: String { bindings?.browser ?? "Chrome" }
+  static var browserID: String {
+    [
+      "Chrome": "com.google.Chrome", "Chrome Beta": "com.google.Chrome.beta",
+      "Chrome Canary": "com.google.Chrome.canary", "Chromium": "org.chromium.Chromium",
+      "Edge": "com.microsoft.edgemac", "Brave": "com.brave.Browser", "Arc": "company.thebrowser.Browser",
+    ][browser] ?? "com.google.Chrome"
+  }
+  static var browserRunning: Bool {
+    !NSRunningApplication.runningApplications(withBundleIdentifier: browserID).isEmpty
+  }
   static var interval: Int {
     Int((try? String(contentsOf: dir.appendingPathComponent("interval"), encoding: .utf8)) ?? "")
       ?? 10
@@ -51,9 +62,7 @@ enum GeminiPanel {
       let key = rows[i].account
       guard rows[i].enabled, key.count == 64, key.allSatisfy({ $0.isHexDigit }) else { continue }
       let problem = dir.appendingPathComponent("usage-" + key + ".issue")
-      if !live {
-        rows[i].issue = "扩展未连接"
-      } else if let raw = try? Data(contentsOf: problem),
+      if let raw = try? Data(contentsOf: problem),
         let code = try? JSONDecoder().decode(String.self, from: raw)
       {
         rows[i].issue = messages[code]
@@ -61,6 +70,7 @@ enum GeminiPanel {
           (try? problem.resourceValues(forKeys: [.contentModificationDateKey])
             .contentModificationDate?.timeIntervalSince1970) ?? 0
       }
+      if !live && rows[i].issue == nil { rows[i].issue = "扩展未连接" }
       guard let data = try? Data(contentsOf: dir.appendingPathComponent("usage-" + key + ".json")),
         let pair = try? JSONDecoder().decode(Pair.self, from: data),
         pair.at > Date().timeIntervalSince1970 - 604800

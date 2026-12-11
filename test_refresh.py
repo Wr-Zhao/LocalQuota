@@ -1,10 +1,10 @@
-import tempfile,os,subprocess,json,struct,time,select
+import tempfile,os,subprocess,json,struct,select,uuid
 from pathlib import Path
 with tempfile.TemporaryDirectory() as home:
  env=dict(os.environ,HOME=home)
  root=Path(home)/'Library/Application Support/LocalQuota'
  root.mkdir(parents=True)
- (root/'binding.json').write_text('{"accounts":[]}')
+ (root/'binding.json').write_text(json.dumps({'accounts':[{'account':'a'*64,'enabled':True,'slot':1}]}))
  p=subprocess.Popen(['./native-host','chrome-extension://alhldpacdmfagjkkcofabfaimmpodagc/'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,env=env)
  try:
   payload=b'{"op":"watch"}'
@@ -18,11 +18,14 @@ with tempfile.TemporaryDirectory() as home:
   (root/'temp').write_text('15')
   (root/'temp').replace(root/'interval')
   assert receive()=={'configure':True}
-  for i in range(2):
+  for _ in range(2):
+   request=str(uuid.uuid4())
    tmp=root/'temp'
-   tmp.write_text(str(i))
+   tmp.write_text(json.dumps({'id':request}))
    tmp.replace(root/'refresh.request')
-   assert receive()=={'refresh':True}
+   assert receive()=={'refresh':request}
+  assert select.select([p.stdout],[],[],22)[0]
+  assert receive()=={'ping':True}
   p.stdin.close()
   assert p.wait(2)==0
   print("Native watch and refresh passed")

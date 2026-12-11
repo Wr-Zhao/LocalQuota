@@ -1,13 +1,14 @@
 // Only read the signed-in account label and the two quota periods.
 function extractUsage(doc,diagnostics={}) {
-  const accounts = new Set(Array.from(doc.querySelectorAll('a[aria-label]'))
+  const accounts = new Set(Array.from(doc.querySelectorAll('a[aria-label], button[aria-label], [role="button"][aria-label]'))
     .map(a => a.getAttribute('aria-label').match(/^(?:Google 账号|Google 帐号|Google Account)[^@]*?([\w.+-]+@[\w.-]+\.[a-z]+)\s*\)?\s*$/i)?.[1]?.toLowerCase())
     .filter(Boolean));
   diagnostics.code=accounts.size ? 'account' : 'email_miss';
   if (accounts.size !== 1) return null;
   diagnostics.code='dom_miss';
   const list = doc.querySelector('ul[aria-label="用量周期"], [role="list"][aria-label="用量周期"], ul[aria-label*="Usage" i], [role="list"][aria-label*="Usage" i]');
-  const parts = Array.from((list || doc).querySelectorAll?.('li, [role="listitem"]') || [], el=>el.innerText).filter(Boolean);
+  if (!list) return null;
+  const parts = Array.from(list.querySelectorAll?.('li, [role="listitem"]') || [], el=>el.innerText).filter(Boolean);
   const heading = /当前用量|每周限额|current usage|weekly limit/gi;
   const rows = {};
   function read(s) {
@@ -55,30 +56,60 @@ function extractUsage(doc,diagnostics={}) {
   }
   return rows.short && rows.week ? {email:[...accounts][0],...rows} : null;
 }
-if (typeof chrome !== 'undefined') chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-  if (sender.id!==chrome.runtime.id || msg!=='quota' || !/^\/(?:u\/\d+\/)?usage\/?$/.test(location.pathname)) return;
+function observeUsage() {
+  const marker=location.hash;
+  const pathname=location.pathname;
   const diagnostics={};
-  let finished=false, checking=false, scheduled=null;
-  function finish(result) {
-    if (finished) return;
+  let finished=false, checking=false, scheduled, interacted=false;
+  function interact(event) {
+    if (!event.isTrusted) return;
+    interacted=true;
+    if (/^#lq-(?:sync|scan)=/.test(marker)) {
+      chrome.runtime.sendMessage({type:'usage-interaction',marker}).catch(()=>{});
+    }
+  }
+  for (const event of ['pointerdown','keydown']) document.addEventListener(event,interact,true);
+
+  const wake=marker.match(/^#lq-sync=([a-f0-9-]{36})$/);
+  const ready=wake
+    ? chrome.runtime.sendMessage({type:'usage-wake',id:wake[1]}).catch(()=>false)
+    : Promise.resolve(true);
+
+  function stop() {
     finished=true;
     observer.disconnect();
     clearTimeout(timeout);
     clearTimeout(scheduled);
-    reply(result);
+  }
+  async function finish(data) {
+    if (finished) return;
+    stop();
+    if (await ready && location.pathname===pathname) {
+      await chrome.runtime.sendMessage({
+        type:'usage-result',marker,pathname:location.pathname,interacted,data
+      }).catch(()=>{});
+    }
   }
   async function check() {
     if (finished || checking) return;
-    const data=extractUsage(document,diagnostics);
-    if (!data) return;
+    const first=extractUsage(document,diagnostics);
+    if (!first) return;
     checking=true;
+    const path=location.pathname;
     try {
-      const {email,short,week}=data;
+      await new Promise(resolve=>setTimeout(resolve,180));
+      if (finished) return;
+      const second=extractUsage(document,diagnostics);
+      if (location.pathname!==path || JSON.stringify(first)!==JSON.stringify(second)) {
+        schedule();
+        return;
+      }
+      const {email,short,week}=second;
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(email));
       const account=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
-      finish({account,short,week});
+      await finish({account,short,week});
     } catch {
-      finish({error:'email_miss'});
+      await finish({error:'email_miss'});
     } finally {
       checking=false;
     }
@@ -88,9 +119,24 @@ if (typeof chrome !== 'undefined') chrome.runtime.onMessage.addListener((msg,sen
     scheduled=setTimeout(()=>{ scheduled=null; check(); },180);
   }
   const observer=new MutationObserver(schedule);
-  const timeout=setTimeout(()=>finish({error:diagnostics.code}),18000);
+  const timeout=setTimeout(()=>finish({error:diagnostics.code || 'dom_miss'}),18000);
   observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-label']});
   check();
-  return true;
-});
+  return ()=>{
+    stop();
+    for (const event of ['pointerdown','keydown']) document.removeEventListener(event,interact,true);
+  };
+}
+if (typeof chrome !== 'undefined') {
+  let current, stop;
+  function visit() {
+    const key=location.pathname+location.search+location.hash;
+    if (key===current) return;
+    current=key;
+    stop?.();
+    stop=/^\/(?:u\/\d+\/)?usage\/?$/.test(location.pathname) ? observeUsage() : null;
+  }
+  globalThis.navigation?.addEventListener('currententrychange',visit);
+  visit();
+}
 if (typeof module !== 'undefined') module.exports=extractUsage;

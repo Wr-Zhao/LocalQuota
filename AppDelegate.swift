@@ -94,7 +94,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let interval = NSMenuItem(title: "网页同步频率", action: nil, keyEquivalent: "")
     let options = NSMenu()
     let minutes = model.interval
-    for n in [10, 15, 30, 0] {
+    for n in [3, 5, 10, 15, 30, 0] {
       let it = NSMenuItem(
         title: n == 0 ? "仅手动" : "每 " + String(n) + " 分钟", action: #selector(setInterval(_:)),
         keyEquivalent: "")
@@ -118,6 +118,18 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         account.target = self
         account.representedObject = row.account
         m.addItem(account)
+      }
+      if !model.active.isEmpty {
+        let refresh = NSMenuItem(title: "仅刷新此账号", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for row in model.active {
+          let it = NSMenuItem(title: row.label, action: #selector(refreshAccount(_:)), keyEquivalent: "")
+          it.representedObject = row.account
+          it.target = self
+          sub.addItem(it)
+        }
+        refresh.submenu = sub
+        m.addItem(refresh)
       }
       let remove = NSMenuItem(title: "移除 Gemini 账号", action: nil, keyEquivalent: "")
       let sub = NSMenu()
@@ -233,7 +245,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     for row in model.active {
       let delayed = row.pair?.delayed(at: now, interval: model.interval) == true
       let snapshot = row.pair != nil && row.pair?.source != "web"
-      let note = [row.issue, snapshot ? "快照" : nil, delayed ? "同步延迟" : nil].compactMap { $0 }
+      let note = [model.webIssue(row), snapshot ? "快照" : nil, delayed ? "同步延迟" : nil].compactMap { $0 }
         .joined(separator: " · ")
       addSummary("Gemini · " + row.label, row.pair, period: "当前", issue: note.isEmpty ? nil : note)
     }
@@ -242,6 +254,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     m.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
   }
   @objc func manual() { model.manualRefresh() }
+  @objc func refreshAccount(_ sender: NSMenuItem) {
+    if let account = sender.representedObject as? String { model.manualRefresh(account: account) }
+  }
   @objc func refresh() { model.refresh() }
   @objc func pin() {
     model.top.toggle()
@@ -321,9 +336,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     } catch { return false }
   }
   func reloadAccounts() {
-    model.bound = GeminiPanel.bound
-    model.accounts = GeminiPanel.accounts()
-    resize()
+    model.reloadWeb()
     model.refresh()
   }
   func changeAccount(_ sender: NSMenuItem, _ action: String) {
