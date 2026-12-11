@@ -1,0 +1,54 @@
+import base64, datetime as dt, hashlib, json, os, struct, subprocess, tempfile, unittest
+from pathlib import Path
+import bridge as b
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        b.BASE=Path(t.name)/'data'
+        b.HOST=Path(t.name)/'host.json'
+        b.bind('one@example.org',0,'One')
+        b.bind('two@example.org',1,'Two')
+        self.keys=[r['account'] for r in b.accounts()]
+    def msg(self,i):
+        now=dt.datetime.now()
+        return dict(op='save',slot=i,account=self.keys[i],
+            short=dict(used=12+i,reset=(now+dt.timedelta(hours=2)).strftime('%H:%M')),
+            week=dict(used=35+i,reset=(now+dt.timedelta(days=2)).strftime('%m月%d日%H:%M')))
+    def test_ids(self):
+        m=json.loads(Path('extension/manifest.json').read_text())
+        key=hashlib.sha256(base64.b64decode(m['key'])).hexdigest()[:32]
+        self.assertEqual('chrome-extension://'+key.translate(str.maketrans('0123456789abcdef','abcdefghijklmnop'))+'/',b.ORIGIN)
+        self.assertNotIn('@',(b.BASE/b.CONFIG).read_text())
+    def test_match(self):
+        for i in [0,1]:
+            self.assertEqual(b.handle(self.msg(i))['status'],'ok')
+            self.assertEqual(json.loads(b.cache(self.keys[i]).read_text())['week']['pct'],65-i)
+        m=self.msg(0)
+        m['account']=self.keys[1]
+        self.assertEqual(b.handle(m)['status'],'account')
+        self.assertEqual(json.loads(b.cache(self.keys[1]).read_text())['week']['pct'],64)
+        self.assertEqual(b.cache(self.keys[0]).stat().st_mode & 0o777,0o600)
+    def test_bad(self):
+        with self.assertRaises(ValueError): b.bind('other@example.org',0,'Other')
+        m=self.msg(1)
+        m['week']['used']=102
+        with self.assertRaises(ValueError): b.handle(m)
+        self.assertFalse(b.cache(self.keys[1]).exists())
+    def test_toggle_remove(self):
+        b.change('--toggle',self.keys[1])
+        self.assertEqual(b.handle({'op':'config'})['slots'],[0])
+        self.assertEqual(b.handle(self.msg(1))['status'],'account')
+        b.change('--toggle',self.keys[1])
+        b.handle(self.msg(1))
+        b.change('--remove',self.keys[1])
+        self.assertFalse(b.cache(self.keys[1]).exists())
+        self.assertEqual(len(b.accounts()),1)
+    def test_protocol(self):
+        env=dict(os.environ,HOME=str(b.BASE.parent))
+        raw=b'{"op":"config"}'
+        res=subprocess.check_output(['./native-host',b.ORIGIN],input=struct.pack('=I',len(raw))+raw,env=env)
+        self.assertEqual(struct.unpack('=I',res[:4])[0],len(res)-4)
+        self.assertEqual(json.loads(res[4:]),{'slots':[]})
+if __name__=='__main__': unittest.main()

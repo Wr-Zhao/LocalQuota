@@ -1,40 +1,95 @@
 # LocalQuota
 
-在 Mac 桌面分别显示 Codex、Antigravity 中的 Gemini 和独立 Gemini App 的剩余额度。各组保留自己的记录时间，读数过期后显示「待更新」。右键可刷新、置顶、导入快照或退出，按住拖动可调整位置。
+**把 AI 剩余额度放在 Mac 桌面上。** 同时查看 Codex、Antigravity 中的 Gemini，以及一个或多个独立 Gemini 账号。每个圆环显示剩余百分比、距离重置的时间和数据来源。
 
-## 数据来源
+[下载最新源码与安装器](https://github.com/Wr-Zhao/LocalQuota/archive/refs/heads/main.zip) · [配置多个 Gemini 账号](#gemini-多账号) · [故障排查](#故障排查) · [反馈问题](https://github.com/Wr-Zhao/LocalQuota/issues)
 
-| 来源 | 读取方式 | 更新条件 |
+![LocalQuota 在 Mac 上并排显示 Codex、Antigravity 和两个独立 Gemini 账号](docs/preview.png)
+
+*上图使用虚构读数。「学习」和「工作」是可自定义的账号昵称。*
+
+## 先看你需要哪一项
+
+| 显示项 | 开始使用 | 数据何时变化 |
 | --- | --- | --- |
-| Codex | 在本机最近的会话日志中筛选用量事件 | 每分钟检查一次，需有新的本机用量记录 |
-| Gemini · Antigravity | 核对本机进程和监听端口，通过回环地址读取 Gemini 配额 | Antigravity 正在运行并已登录，离线时仅显示本次运行的上次读数 |
-| Gemini App | 独立应用的中文「用量限额」面板 | 手动导入，或授权后在面板刚更新时读取 |
+| Codex | 在这台 Mac 上用 ChatGPT 账号登录 Codex 并使用一次 | 每分钟检查本地日志中的最新额度记录。其他设备的消耗可能有延迟 |
+| Gemini · Antigravity | 安装、登录并保持 Antigravity 运行 | 每分钟向本机服务查询。关闭后保留本次运行的上次读数并标注离线 |
+| 独立 Gemini 账号 | 在 Chrome 同一用户配置中登录所需的 Google 账号，按下文绑定 | 实验性扩展每 10 分钟按账号访问官方用量页。Chrome 需有普通窗口，可最小化，无需保持 Gemini App 开启 |
+| Gemini 手动快照 | 不绑定账号时，可在右键菜单导入中文用量文字 | 只在导入时更新。也可以自愿授权辅助功能，在 Gemini 中文用量面板刚更新时读取 |
 
-显示的是剩余百分比。重置时间取自各自的数据源。不同服务以及浏览器与桌面 App 可能使用不同账号。切换账号后应清除旧快照，并等待新记录。
+圆环显示**剩余量**，例如官方页面「已使用 23%」对应这里的 77%。剩余不超过 20% 时圆环变红。到达重置时间后，没有新数据的圆环会显示「待更新」。账号的额度不会合并。
 
-## 构建与安装
+## 安装
 
-在 macOS 26 的 Apple Silicon Mac 上测试，需要 Apple 命令行开发工具、Swift 和系统 Python 3。以下命令从仓库根目录执行。更新前请退出旧版。
+需要 macOS 14 或更高版本及 Apple 命令行工具。已在 Apple Silicon、macOS 26 上构建和运行。其他系统版本和 Intel Mac 尚未实测。无需自行安装第三方 Python 包。
 
-```sh
-bash build.sh
-mkdir -p "$HOME/Applications"
-ditto ../LocalQuota.app "$HOME/Applications/LocalQuota.app"
-open "$HOME/Applications/LocalQuota.app"
+1. 下载上面的 ZIP 并解压。首次使用可在终端执行 `xcode-select --install`，按提示装好工具。已经安装可跳过。
+2. 打开解压后的目录，阅读并双击 **安装.command**。脚本在本机编译，将应用放入 `~/Applications/LocalQuota.app`。输入 `y` 开启登录启动，回车保持原设置。
+3. 查看桌面右上角。按住拖动可移动位置，右键可置顶、刷新、管理账号或退出。切换到桌面后更容易找到窗口。
+
+这是源码安装包，应用仅在本机临时签名，未经 Apple 公证。若脚本无法双击，先核对来源和代码，再在该目录打开终端，运行 `bash 安装.command`。无需关闭系统安全保护。更新前请右键退出旧版，再重复上述步骤。
+
+## Gemini 多账号
+
+后台同步使用 [Google 官方用量页](https://gemini.google.com/usage) 的简体中文界面。当前版本的 Chrome 扩展为实验功能，解析器和本机通信已单独测试，仍需在实际浏览器环境中验证完整定时流程。
+
+### 1. 选择账号
+
+1. 在 Chrome 打开官方用量页，通过右上角头像选择目标账号，确认邮箱。查看地址栏，若网址含 `/u/1/` 或 `authuser=1`，账号序号为 `1`。默认账号通常为 `0`。
+2. 右键小组件，选择 **添加或更新 Gemini 账号**。填写自定义昵称、完整邮箱和账号序号。昵称和序号须各自唯一。请使用网页头像菜单中显示的邮箱。
+3. 重复上一步即可添加其他账号。可只勾选一个，也可同时勾选多个。取消勾选 **显示并同步** 会隐藏该组，并停止后续查询。独立账号超过两个时，使用触控板横向滚动。
+
+### 2. 加载一次 Chrome 扩展
+
+1. 右键小组件，选择 **在访达中显示 Chrome 扩展**。同一个 Chrome 用户配置只需加载一次。
+2. 在 Chrome 地址栏打开 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」。如设备由组织管理，请遵守设备策略。
+3. 按 **⌘⇧G**，粘贴下方路径，回车后选择整个文件夹。
+
+```text
+~/Applications/LocalQuota.app/Contents/Resources/extension
 ```
 
-应用使用本机临时签名。可选运行 `bash login.sh enable`，让当前用户登录后自动打开应用。运行 `bash login.sh disable` 可取消登录启动。卸载时先取消启动，退出应用，再移除个人应用程序目录下的 LocalQuota.app。
+4. 点击扩展图标可立即查询。出现 ✓ 后，小组件在一分钟内显示「网页同步」和记录时间。右键小组件的「立即刷新」只重新读取本机记录。更新软件后，请在 Chrome 扩展页重新加载扩展。
 
-## 独立 Gemini App
+每轮依次为已勾选的账号打开短暂的后台标签，读取完成即关闭。主动切换到标签或将它固定后，扩展会停止本次读取，并保留该标签。若页面跳转到登录页，请自行登录。浏览器休眠、断网或退出时可能延后更新。
 
-在 Gemini 的「账号和设置 → 设置 → 用量限额」查看当前和每周的已用百分比及重置时间。右键小组件，选择「导入 Gemini App 用量」，按格式填写或粘贴中文用量文字，时间采用本机时区和 24 小时制。也可以查看 [Gemini 网页用量](https://gemini.google.com/usage)，请先核对账号。
+### 3. 切换、改名与移除
 
-可选的辅助功能权限范围较广，默认不要求授权。允许后，小组件会尝试读取 Gemini 已打开且标有「刚刚」的中文用量窗口。打开该面板后右键立即刷新最可靠。面板关闭或内容已过时时保留快照。界面语言、布局变化可能影响读取。该功能不能在后台独立查询 Google 账号。
+- 再次添加同一邮箱即可更新昵称或序号。Google 登录顺序发生变化时，请重新核对序号。若两个序号互换，可先移除对应绑定，再重新添加。
+- 账号校验失败时拒绝写入，保留旧记录。移除账号会删除该账号在本机保存的额度缓存，不会退出你的 Google 账号。
+- 未绑定任何账号时可以改用手动快照。手动快照与账号同步分开存储。
 
-## 隐私
+## 故障排查
 
-不读取 Codex 登录令牌，不导出浏览器 Cookie，不接入 Claude，不同步 iCloud。Antigravity 的本地验证值仅在内存中使用。独立 Gemini 快照只包含百分比和时间，保存在 `~/Library/Application Support/LocalQuota/Gemini.json`，可通过右键菜单清除。手动打开网页会使用默认浏览器。登录启动项为 `~/Library/LaunchAgents/local.mac.LocalQuota.plist`。
+| 现象 | 建议 |
+| --- | --- |
+| 扩展显示 ! | 将鼠标停在图标上查看原因。检查账号序号、网页语言、登录状态和安装路径 |
+| 显示「等待 Chrome 同步」 | 确认扩展加载在正确的 Chrome 用户配置里，打开普通窗口并点击扩展图标 |
+| 显示旧时间或「同步延迟」 | 打开官方用量页确认两项周期都可见。页面格式、语言或 Google 服务变化可能影响读取 |
+| Codex 数值未变化 | 确认当前账号最近在本机产生了用量记录。仅支持标准 5 小时和一周窗口 |
+| Antigravity 离线 | 打开并登录桌面端。仅支持提供本机配额服务的版本 |
+| 找不到小组件 | 打开访达，按 ⌘⇧G，进入 `~/Applications`，重新打开 LocalQuota |
 
-## 来源与许可
+## 隐私和权限
 
-基于 [Kai 的 agent-widget](https://github.com/eros69991-beep/agent-widget/tree/72f134fbb6a655f0830af4b9ee2d1a15aa52fe61) 改编。保留原项目的 [MIT 许可](LICENSE)。
+- 用量与配置存放在 `~/Library/Application Support/LocalQuota/`。本项目不提供云端收集服务，不写入 iCloud。请勿在问题反馈中附上账号配置、登录文件、完整日志或未打码的个人截图。
+- Codex 从本机会话日志末尾筛选用量事件。Antigravity 的本机令牌只用于访问经进程和端口核对的回环地址。不会读取 Codex 登录令牌。
+- Chrome 扩展申请 Gemini 域名访问、定时器、会话存储与本机消息权限。它在用量页读取账号标签和用量列表，不申请 Cookie 权限。浏览器向 Google 请求网页，本机接收邮箱摘要、序号、用量和重置时间。邮箱摘要用于比对，不能视为匿名化。昵称会显示在桌面上。
+- Chrome 本机连接器只允许配套扩展的固定 ID。停用最后一个账号的显示会暂停查询，**移除**最后一个账号会同时注销连接器。网页同步不需要 macOS 辅助功能。
+- 应用不隶属于 OpenAI 或 Google。数据接口可能变化，实际额度以服务商显示为准。
+
+## 登录启动、卸载与开发
+
+在源码目录中运行 `bash login.sh enable` 或 `bash login.sh disable` 可切换登录启动。卸载时先右键移除所有账号，在 Chrome 中移除扩展，停用登录启动，再退出并移除应用。若要清除剩余快照，可在访达删除上述 LocalQuota 数据目录。
+
+```sh
+bash build.sh                    # 生成 build/LocalQuota.app
+/usr/bin/python3 -B test_bridge.py
+node test_extension.js           # 仅测试需要 Node.js
+```
+
+反馈问题时请说明 macOS 版本、应用版本、出错的数据源和错误提示。欢迎提交不含个人数据的复现步骤。
+
+## 致谢与许可
+
+基于 [Kai 的 agent-widget](https://github.com/eros69991-beep/agent-widget/tree/72f134fbb6a655f0830af4b9ee2d1a15aa52fe61) 改编，保留原项目 [MIT 许可](LICENSE)。

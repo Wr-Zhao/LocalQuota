@@ -1,11 +1,34 @@
 import AppKit
 import ApplicationServices
 
+struct WebAccount: Decodable, Identifiable {
+    let account: String
+    let label: String
+    let slot: Int
+    let enabled: Bool
+    var pair: Pair? = nil
+    var id: String { account }
+}
+struct Bindings: Decodable { let accounts: [WebAccount] }
 enum GeminiPanel {
     static var file: URL {
         FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
             .appendingPathComponent("LocalQuota/Gemini.json")
     }
+    static func accounts() -> [WebAccount] {
+        let dir=file.deletingLastPathComponent()
+        guard let d=try? Data(contentsOf:dir.appendingPathComponent("binding.json")),
+              var rows=try? JSONDecoder().decode(Bindings.self,from:d).accounts else { return [] }
+        for i in rows.indices {
+            let key=rows[i].account
+            guard rows[i].enabled, key.count==64, key.allSatisfy({$0.isHexDigit}),
+                  let data=try? Data(contentsOf:dir.appendingPathComponent("usage-"+key+".json")),
+                  let pair=try? JSONDecoder().decode(Pair.self,from:data), pair.at>Date().timeIntervalSince1970-604800 else {continue}
+            rows[i].pair=pair
+        }
+        return rows
+    }
+    static var bound: Bool { FileManager.default.fileExists(atPath:file.deletingLastPathComponent().appendingPathComponent("binding.json").path) }
     static func load() -> Pair? {
         guard let d=try? Data(contentsOf:file), let p=try? JSONDecoder().decode(Pair.self,from:d),
               p.at > Date().timeIntervalSince1970-7*86400 else { return nil }

@@ -7,3 +7,6 @@ __pycache__/
 *.log
 *.zip
 .env*
+!extension/manifest.json
+build/
+!docs/preview.png
