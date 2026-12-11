@@ -4,8 +4,8 @@
 
 | 系统 | 下载 | 启动 |
 | --- | --- | --- |
-| **Windows 10 / 11 x64** | [Windows 便携包](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.2/LocalQuota-Windows-x64.zip) | 完整解压到固定文件夹，双击 **启动 LocalQuota.vbs**。已包含 Python 和界面依赖。 |
-| **macOS 14+** | [macOS 安装包（源码及安装脚本）](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.2/LocalQuota-macOS.zip) | 解压后双击 **安装.command**，首次使用需安装 Apple 命令行工具。 |
+| **Windows 10 / 11 x64** | [Windows 便携包](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.3/LocalQuota-Windows-x64.zip) | 完整解压到固定文件夹，双击 **启动 LocalQuota.vbs**。已包含 Python 和界面依赖。 |
+| **macOS 14+** | [macOS 安装包（源码及安装脚本）](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.3/LocalQuota-macOS.zip) | 解压后双击 **安装.command**，首次使用需安装 Apple 命令行工具。 |
 
 [Windows 安装与账号绑定](Windows/README.md) · [macOS 安装与账号绑定](MACOS.md) · [版本发布](https://github.com/rayne-zz/LocalQuota/releases)
 

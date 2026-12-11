@@ -23,7 +23,7 @@ Else
 End If
 
 If pythonw = "" Then
-    MsgBox "未找到可用的 pythonw.exe（请确认已安装 Anaconda 或 Python + PyQt5）。", vbCritical, "LocalQuota"
+    MsgBox "Python runtime missing. Extract the complete LocalQuota Windows ZIP and try again.", vbCritical, "LocalQuota"
     WScript.Quit 1
 End If
 
