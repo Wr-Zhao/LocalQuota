@@ -8,7 +8,12 @@ import time
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32" and os.environ.get("LOCALQUOTA_RENDER_OUT"):
+    # The offscreen backend can omit all Windows text while still drawing rings.
+    os.environ["QT_QPA_PLATFORM"] = "windows"
+    os.environ.setdefault("QT_SCALE_FACTOR", "2")
+else:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5.QtWidgets import QApplication
 
@@ -77,7 +82,19 @@ class UIRenderTests(unittest.TestCase):
         if preview_out:
             out_path = Path(preview_out)
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            win.grab().save(str(out_path))
+            preview = win.grab()
+            pixels = preview.toImage()
+            for dial in win._panels[0]._short_dial, win._panels[-1]._week_dial:
+                center = dial.mapTo(win, dial.rect().center())
+                scale = preview.devicePixelRatio()
+                x, y = round(center.x() * scale), round((center.y() - 17) * scale)
+                radius = round(12 * scale)
+                self.assertTrue(any(
+                    pixels.pixelColor(i, j).lightness() > 200
+                    for i in range(x - radius, x + radius)
+                    for j in range(y - radius, y + radius)
+                ), "Missing percentage text in preview")
+            self.assertTrue(preview.save(str(out_path)))
             self.assertTrue(out_path.exists())
             self.assertGreater(out_path.stat().st_size, 2000)
 
