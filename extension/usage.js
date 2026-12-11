@@ -14,21 +14,32 @@ function extractUsage(doc,diagnostics={}) {
     const values = [...s.matchAll(/(?:已使用|\bused)\s*:?\s*(\d{1,3})\s*%|(?<![\d.])(\d{1,3})\s*%\s*used\b/gi)];
     if (values.length !== 1) return null;
     const used = Number(values[0][1] ?? values[0][2]);
-    const time = s.match(/(?:重置时间|resets?(?: time)?)\s*:?\s*(?:on\s+)?(?:(?:(\d{1,2})\s*月\s*(\d{1,2})\s*日|([a-z]{3,9})\.?\s+(\d{1,2}))[,\s]*)?(?:at\s+)?(\d{1,2}):(\d{2})(?!\d)\s*([ap]m)?/i);
-    if (!time || used>100 || +time[6]>59) return null;
-    let hour=+time[5], date='';
-    if (time[7]) {
+    const markers=s.split(/重置时间|\bresets?\b(?: time)?/i);
+    if (markers.length!==2 || used>100) return null;
+    const text=markers[1].replace(/^\s*:?\s*(?:on\s+)?/i,'');
+    const calendar=text.match(/^(?:(\d{1,2})\s*月\s*(\d{1,2})\s*日|([a-z]{3,9})\.?\s+(\d{1,2})(?=[,\s])|(\d{1,2})\s+([a-z]{3,9})\.?(?=[,\s]))[,\s]*/i);
+    let date='';
+    if (calendar) {
+      const [,month,day,monthFirst,dayLast,dayFirst,monthLast]=calendar;
+      const monthName=(monthFirst || monthLast)?.toLowerCase().replace(/^sept$/,'sep');
+      const months='january february march april may june july august september october november december'.split(' ');
+      const m=monthName ? months.findIndex(name=>[name,name.slice(0,3)].includes(monthName))+1 : +month;
+      const d=Number(day || dayLast || dayFirst);
+      if (m<1 || m>12 || d<1 || d>new Date(2000,m,0).getDate()) return null;
+      date=m+'月'+d+'日';
+    }
+    const time=text.slice(calendar?.[0].length ?? 0).match(/^(?:at\s+)?(?:(上午|下午)\s*)?(\d{1,2})(?::(\d{2}))?(?![\d:])(?:\s*([ap]m)\b)?/i);
+    if (!time) return null;
+    const [,prefix,hours,minutes,suffix]=time;
+    if ((prefix && suffix) || (!minutes && !suffix) || Number(minutes ?? '00')>59) return null;
+    let hour=Number(hours);
+    const meridiem=suffix?.toLowerCase() || (prefix==='上午'?'am':prefix==='下午'?'pm':null);
+    if (meridiem) {
       if (hour<1 || hour>12) return null;
-      hour=hour%12+(time[7].toLowerCase()==='pm'?12:0);
+      hour=hour%12+(meridiem==='pm'?12:0);
     }
     if (hour>23) return null;
-    if (time[1]) date=time[1]+'月'+time[2]+'日';
-    if (time[3]) {
-      const month='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(time[3].slice(0,3).toLowerCase())+1;
-      if (!month) return null;
-      date=month+'月'+time[4]+'日';
-    }
-    return {used,reset:date+String(hour).padStart(2,'0')+':'+time[6]};
+    return {used,reset:date+String(hour).padStart(2,'0')+':'+(minutes ?? '00')};
   }
   const items=parts.length ? parts : [list?.innerText || ''];
   for(const item of items) {
@@ -47,23 +58,36 @@ function extractUsage(doc,diagnostics={}) {
 if (typeof chrome !== 'undefined') chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   if (sender.id!==chrome.runtime.id || msg!=='quota' || !/^\/(?:u\/\d+\/)?usage\/?$/.test(location.pathname)) return;
   const diagnostics={};
-  let finished=false;
+  let finished=false, checking=false, scheduled=null;
   function finish(result) {
     if (finished) return;
     finished=true;
     observer.disconnect();
     clearTimeout(timeout);
+    clearTimeout(scheduled);
     reply(result);
   }
   async function check() {
+    if (finished || checking) return;
     const data=extractUsage(document,diagnostics);
     if (!data) return;
-    const {email,short,week}=data;
-    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(email));
-    const account=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
-    finish({account,short,week});
+    checking=true;
+    try {
+      const {email,short,week}=data;
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(email));
+      const account=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+      finish({account,short,week});
+    } catch {
+      finish({error:'email_miss'});
+    } finally {
+      checking=false;
+    }
   }
-  const observer=new MutationObserver(check);
+  function schedule() {
+    if (finished || scheduled) return;
+    scheduled=setTimeout(()=>{ scheduled=null; check(); },180);
+  }
+  const observer=new MutationObserver(schedule);
   const timeout=setTimeout(()=>finish({error:diagnostics.code}),18000);
   observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-label']});
   check();

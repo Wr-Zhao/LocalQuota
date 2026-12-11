@@ -6,6 +6,12 @@ struct Limit: Codable {
   let pct: Double
   let reset: Double?
   func valid(_ now: Double) -> Bool { (reset ?? .infinity) > now }
+  var percentage: String {
+    if pct > 0 && pct < 1 { return "<1%" }
+    if pct > 99 && pct < 100 { return ">99%" }
+    return "\(Int(pct.rounded()))%"
+  }
+  func summary(_ now: Double) -> String { valid(now) ? percentage : "待更新" }
   func detail(_ now: Double) -> String {
     guard let t = reset else { return "暂无时间" }
     guard t > now else { return "待更新" }
@@ -20,6 +26,9 @@ struct Pair: Codable {
   let week: Limit?
   let at: Double
   var source: String? = nil
+  func delayed(at now: Double, interval: Int) -> Bool {
+    source == "web" && interval > 0 && now - at > Double(interval * 60 + 300)
+  }
 }
 struct Reading: Decodable {
   let codex: Pair?

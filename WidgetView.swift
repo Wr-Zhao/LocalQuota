@@ -22,12 +22,8 @@ struct Dial: View {
             style: StrokeStyle(lineWidth: 4, lineCap: .round)
           )
           .rotationEffect(.degrees(-90))
-        Text(
-          pct.map {
-            $0 > 0 && $0 < 1 ? "<1%" : $0 > 99 && $0 < 100 ? ">99%" : "\(Int($0.rounded()))%"
-          } ?? "—"
-        )
-        .font(.system(size: 14, weight: .bold, design: .rounded)).monospacedDigit()
+        Text(pct == nil ? "—" : l?.percentage ?? "—")
+          .font(.system(size: 14, weight: .bold, design: .rounded)).monospacedDigit()
       }.frame(width: 49, height: 49).padding(.bottom, 2)
       Text(title).font(.system(size: 11, weight: .medium))
       Text(l?.detail(now) ?? "暂无数据").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.69))
@@ -80,10 +76,17 @@ struct GroupPanel: View {
       return issue + " · " + (pair.source == "web" ? "" : "快照 ") + df.string(from: date)
     }
     if symbol == "sparkles" {
-      let late = interval > 0 && now - pair.at > Double(interval * 60 + 300)
+      let late = pair.delayed(at: now, interval: interval)
       return (pair.source == "web" ? (late ? "同步延迟 " : "网页同步 ") : "快照 ") + df.string(from: date)
     }
     return (offline ? "离线 · 上次 " : "记录于 ") + df.string(from: date)
+  }
+  private var stale: Bool {
+    guard let pair else { return false }
+    if symbol == "sparkles" {
+      return pair.delayed(at: now, interval: interval)
+    }
+    return now - pair.at > 900
   }
   var body: some View {
     VStack(spacing: 0) {
@@ -103,11 +106,8 @@ struct GroupPanel: View {
         Dial(l: pair?.week, title: "每周", color: color, now: now)
       }.padding(.top, 8).opacity(offline && pair != nil ? 0.68 : 1)
       Text(status).font(.system(size: 10.5, weight: .medium)).monospacedDigit()
-        .foregroundStyle(
-          issue != nil || offline
-            || (now - (pair?.at ?? now) > Double(max(900, interval * 60 + 300)))
-            ? warm : .white.opacity(0.62)
-        ).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 5)
+        .foregroundStyle(issue != nil || offline || stale ? warm : .white.opacity(0.62))
+        .lineLimit(1).minimumScaleFactor(0.8).padding(.top, 5)
     }.frame(width: 150)
   }
 }
@@ -170,7 +170,7 @@ struct Widget: View {
               value: model.requested
             )
             .frame(width: 21, height: 21).background(.white.opacity(0.13), in: Circle())
-        }.buttonStyle(.plain).accessibilityLabel("立即刷新").help("刷新本机记录，并请求已连接的 浏览器扩展同步")
+        }.buttonStyle(.plain).accessibilityLabel("立即刷新").help("刷新本机记录，并请求已连接的浏览器扩展同步")
           .padding(.trailing, 6).padding(.top, 6)
       }
       .overlay(alignment: .bottomTrailing) {

@@ -4,7 +4,7 @@ const native=payload=>chrome.runtime.sendNativeMessage(host,payload);
 const labels={
   ok:'已同步', account:'账号不匹配，请核对登录顺序和绑定邮箱',setup:'请先在 LocalQuota 启用账号',
   no_window:'请保持至少一个普通浏览器窗口',host:'连接器未响应，请核对浏览器和安装路径',
-  format:'用量格式变化，已保留旧记录',login:'请重新登录 Google', timeout:'用量页加载超时',
+  format:'用量格式变化，已保留旧记录',login:'请重新登录 Google',redirect:'无法确认跳转目标，请检查网络和 Google 登录状态', timeout:'用量页加载超时',
   dom_miss:'未识别用量周期，请核对中英文用量页',email_miss:'未识别当前账号，请核对登录状态',
   interrupted:'后台标签已切换、固定或关闭',page:'用量页未就绪，请检查网络和登录状态'
 };
@@ -130,6 +130,7 @@ async function scan(windowId,slot) {
   const t=await chrome.tabs.create({windowId,active:false,url:'https://gemini.google.com/usage?authuser=' + slot + '&hl=zh-CN'});
   await chrome.storage.session.set({temporary:t.id});
   const deadline=Date.now()+40000;
+  let offsite=0;
   while(Date.now()<deadline) {
     await pause(750);
     const tab=await chrome.tabs.get(t.id).catch(()=>null);
@@ -138,8 +139,14 @@ async function scan(windowId,slot) {
     if(tab.url?.startsWith('https://accounts.google.com/')) return {error:'login'};
     if(!isUsage(tab.url)) {
       if (tab.status==='complete' && tab.url) return {error:'page'};
+      if (tab.status==='complete' && !tab.url && !tab.pendingUrl) {
+        if (++offsite>=3) return {error:'redirect'};
+      } else {
+        offsite=0;
+      }
       continue;
     }
+    offsite=0;
     const data=await Promise.race([
       chrome.tabs.sendMessage(t.id,'quota',{frameId:0}).catch(()=>null),
       pause(Math.min(22000,deadline-Date.now())).then(()=>({error:'timeout'}))

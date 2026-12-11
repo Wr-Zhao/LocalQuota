@@ -18,7 +18,7 @@ CONFIG='binding.json'
 BROWSERS={'Chrome':'Google/Chrome', 'Edge':'Microsoft Edge', 'Brave':'BraveSoftware/Brave-Browser',
           'Arc':'Arc/User Data', 'Chromium':'Chromium', 'Chrome Beta':'Google/Chrome Beta',
           'Chrome Canary':'Google/Chrome Canary'}
-ISSUES={'login','no_window','timeout','dom_miss','email_miss','format','account','interrupted','page'}
+ISSUES={'login','redirect','no_window','timeout','dom_miss','email_miss','format','account','interrupted','page'}
 
 def browser():
     if not (BASE/CONFIG).exists(): return 'Chrome'
@@ -143,36 +143,39 @@ def send(obj):
 
 def watch():
     # Kernel events only. Stop when Chrome closes the pipe or the binding is removed.
-    connection=(BASE/'watch.lock').open('a')
-    fcntl.flock(connection,fcntl.LOCK_SH)
     request=BASE/'refresh.request'
-    fd=os.open(BASE,os.O_RDONLY)
     prefs=BASE/'interval'
     def stamp(path):
         try: return path.stat().st_mtime_ns
         except FileNotFoundError: return 0
     def config_stamp():
         return (stamp(BASE/CONFIG),stamp(prefs))
-    stamp0=config_stamp()
-    previous=stamp(request)
-    with contextlib.closing(select.kqueue()) as q:
-        events=[select.kevent(fd,filter=select.KQ_FILTER_VNODE,flags=select.KQ_EV_ADD|select.KQ_EV_CLEAR,fflags=select.KQ_NOTE_WRITE),
-                select.kevent(0,filter=select.KQ_FILTER_READ,flags=select.KQ_EV_ADD)]
-        q.control(events,0,0)
-        events=[]
-        send({'ready':True})
-        while (BASE/CONFIG).exists():
-            changed=q.control([],2,None)
-            if any(ev.filter==select.KQ_FILTER_READ for ev in changed): return
-            if not (BASE/CONFIG).exists(): return
-            if config_stamp()!=stamp0:
-                stamp0=config_stamp()
-                send({'configure':True})
-            current=stamp(request)
-            if current and current!=previous:
-                previous=current
-                save(BASE/'refresh.ack',{})
-                send({'refresh':True})
+    with (BASE/'watch.lock').open('a') as connection:
+        fcntl.flock(connection,fcntl.LOCK_SH)
+        fd=os.open(BASE,os.O_RDONLY)
+        try:
+            stamp0=config_stamp()
+            previous=stamp(request)
+            with contextlib.closing(select.kqueue()) as q:
+                events=[select.kevent(fd,filter=select.KQ_FILTER_VNODE,flags=select.KQ_EV_ADD|select.KQ_EV_CLEAR,fflags=select.KQ_NOTE_WRITE),
+                        select.kevent(0,filter=select.KQ_FILTER_READ,flags=select.KQ_EV_ADD)]
+                q.control(events,0,0)
+                send({'ready':True})
+                while (BASE/CONFIG).exists():
+                    changed=q.control([],2,None)
+                    if any(ev.filter==select.KQ_FILTER_READ for ev in changed): return
+                    if not (BASE/CONFIG).exists(): return
+                    latest=config_stamp()
+                    if latest!=stamp0:
+                        stamp0=latest
+                        send({'configure':True})
+                    current=stamp(request)
+                    if current and current!=previous:
+                        previous=current
+                        save(BASE/'refresh.ack',{})
+                        send({'refresh':True})
+        finally:
+            os.close(fd)
 
 def main():
     os.umask(0o077)

@@ -39,7 +39,7 @@ enum GeminiPanel {
     return flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK
   }
   static let messages = [
-    "no_window": "请打开普通窗口", "account": "请核对账号", "login": "请重新登录",
+    "no_window": "请打开普通窗口", "account": "请核对账号", "login": "请重新登录", "redirect": "请检查登录或网络",
     "timeout": "网页超时", "dom_miss": "未识别用量", "email_miss": "未识别账号",
     "format": "重置格式异常", "interrupted": "读取中断", "page": "网页未就绪",
   ]

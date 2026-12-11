@@ -201,7 +201,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       )
       button.imagePosition = .imageLeading
       if let l = model.cx?.short, l.valid(model.now) {
-        button.title = " " + String(Int(l.pct.rounded())) + "%"
+        button.title = " " + l.percentage
       } else {
         button.title = " —"
       }
@@ -212,7 +212,34 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc func openMenu() {
     guard let button = statusItem?.button else { return }
-    menu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+    let m = menu()
+    var summary: [NSMenuItem] = []
+    let now = Date().timeIntervalSince1970
+    func addSummary(_ title: String, _ pair: Pair?, period: String = "5 小时", issue: String? = nil) {
+      let shortText = pair?.short?.summary(now) ?? "—"
+      let weekText = pair?.week?.summary(now) ?? "—"
+      let note = issue.map { " · " + $0 } ?? ""
+      let it = NSMenuItem(
+        title: "\(title)  \(period) \(shortText) · 每周 \(weekText)\(note)", action: nil,
+        keyEquivalent: "")
+      it.isEnabled = false
+      summary.append(it)
+    }
+    addSummary("Codex", model.cx)
+    addSummary("Antigravity", model.ag, issue: model.online ? nil : "离线")
+    if !model.bound, let snapshot = model.standalone {
+      addSummary("Gemini App", snapshot, period: "当前", issue: "快照")
+    }
+    for row in model.active {
+      let delayed = row.pair?.delayed(at: now, interval: model.interval) == true
+      let snapshot = row.pair != nil && row.pair?.source != "web"
+      let note = [row.issue, snapshot ? "快照" : nil, delayed ? "同步延迟" : nil].compactMap { $0 }
+        .joined(separator: " · ")
+      addSummary("Gemini · " + row.label, row.pair, period: "当前", issue: note.isEmpty ? nil : note)
+    }
+    for (index, item) in summary.enumerated() { m.insertItem(item, at: index) }
+    m.insertItem(.separator(), at: summary.count)
+    m.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
   }
   @objc func manual() { model.manualRefresh() }
   @objc func refresh() { model.refresh() }
@@ -221,20 +248,28 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     win.level = model.top ? .floating : desktop
     win.orderFrontRegardless()
   }
-  func launch(_ id: String) {
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
-      showError("未找到该应用，请确认已经安装")
+  func launch(_ id: String, fallback: String? = nil) {
+    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+      NSWorkspace.shared.open(url)
       return
     }
-    NSWorkspace.shared.open(url)
+    if let fallback, Bundle(path: fallback)?.bundleIdentifier == id {
+      NSWorkspace.shared.open(URL(fileURLWithPath: fallback))
+      return
+    }
+    showError("未找到该应用，请确认已经安装")
   }
-  @objc func openAG() { launch("com.google.antigravity") }
+  @objc func openAG() {
+    launch("com.google.antigravity", fallback: "/Applications/Antigravity.app")
+  }
   @objc func openGemini() {
     let slot = model.active.first?.slot ?? 0
     NSWorkspace.shared.open(
       URL(string: "https://gemini.google.com/usage?authuser=" + String(slot))!)
   }
-  @objc func openNative() { launch("com.google.GeminiMacOS") }
+  @objc func openNative() {
+    launch("com.google.GeminiMacOS", fallback: "/Applications/Gemini.app")
+  }
   @objc func diagnose() {
     let a = NSAlert()
     let name = GeminiPanel.bindings?.browser ?? "Chrome"
@@ -246,7 +281,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     lines.append("在同一浏览器用户配置中登录所选账号，至少保留一个普通窗口。若登录顺序改变，请核对用量页的账号序号。")
     lines.append("首次连接请进入扩展管理页，开启开发者模式，加载下方文件夹。升级后请重新加载扩展，点击扩展图标同步。")
-    lines.append("~/Applications/LocalQuota.app/Contents/Resources/extension")
+    if let path = Bundle.main.resourceURL?.appendingPathComponent("extension").path {
+      lines.append((path as NSString).abbreviatingWithTildeInPath)
+    }
     a.informativeText = lines.joined(separator: "\n")
     a.addButton(withTitle: "关闭")
     a.addButton(withTitle: "显示扩展文件夹")
