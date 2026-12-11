@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LocalQuota · Gemini 用量",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "核对绑定的账号后，将 Gemini 官方用量页的两组额度发送给本机 LocalQuota。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxV4qYTVXSp/bokkt5MENs1JoZctRX4cpbqmgN8UoYuWssOq0wb5tYszmgFZ1lIAfh8zmnix7XlFAGAfFzPguVtoR52r0wPnxZvng1F4af569CUYPN+xB3w5TGtNjC11r+Ldi2AzL5qYRD4hGMPuSnUHRIL+TM8DKEjiM5ZZK6gFiR2YPhLG25LPlYvzSLCfdESR/euMafWE0/t3BNyaKdc8Xd7VwHS4CqEu3JSFGHNPXB/kQDCzoPeV3eci4ryw51wNp1KfXIvoDoHTulmJ2qPOlu0pkImnEekHkaQY1OMtryMgAVCjiYUBIIJtna0V84PGcLjMxP5QqdGABQu4iTwIDAQAB",
   "permissions": [
