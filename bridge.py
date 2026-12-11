@@ -1,4 +1,4 @@
-"""LocalQuota's one-message Chrome native host. No network or browser credentials."""
+"""LocalQuota's Chrome native host. No network or browser credentials."""
 import datetime as dt
 import hashlib
 import json
@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 import fcntl
+import select, contextlib
 
 ORIGIN='chrome-extension://alhldpacdmfagjkkcofabfaimmpodagc/'
 BASE=Path.home()/'Library/Application Support/LocalQuota'
@@ -85,12 +86,36 @@ def handle(msg):
     save(cache(item['account']),pair)
     return dict(status='ok')
 
+def send(obj):
+    payload=json.dumps(obj).encode()
+    sys.stdout.buffer.write(struct.pack('=I',len(payload))+payload)
+    sys.stdout.buffer.flush()
+
+def watch():
+    # Kernel events only. Stop when Chrome closes the pipe or the binding is removed.
+    request=BASE/'refresh.request'
+    fd=os.open(BASE,os.O_RDONLY)
+    previous=request.stat().st_mtime_ns if request.exists() else 0
+    with contextlib.closing(select.kqueue()) as q:
+        events=[select.kevent(fd,filter=select.KQ_FILTER_VNODE,flags=select.KQ_EV_ADD|select.KQ_EV_CLEAR,fflags=select.KQ_NOTE_WRITE),
+                select.kevent(0,filter=select.KQ_FILTER_READ,flags=select.KQ_EV_ADD)]
+        while (BASE/CONFIG).exists():
+            changed=q.control(events,2,None)
+            events=[]
+            if any(ev.filter==select.KQ_FILTER_READ for ev in changed): return
+            if not request.exists(): continue
+            stamp=request.stat().st_mtime_ns
+            if stamp!=previous:
+                previous=stamp
+                save(BASE/'refresh.ack',{})
+                send({'refresh':True})
+
 def main():
     os.umask(0o077)
     arg=sys.argv[1]
     BASE.mkdir(parents=True,exist_ok=True,mode=0o700)
     lock=(BASE/'.lock').open('a')
-    fcntl.flock(lock,fcntl.LOCK_EX)
+    if arg!=ORIGIN: fcntl.flock(lock,fcntl.LOCK_EX)
     if arg=='--bind':
         info=json.load(sys.stdin)
         bind(info['email'],info['slot'],info['label'])
@@ -106,10 +131,14 @@ def main():
     try:
         size=struct.unpack('=I',sys.stdin.buffer.read(4))[0]
         if not 0<size<=2048: raise ValueError()
-        response=handle(json.loads(sys.stdin.buffer.read(size)))
+        msg=json.loads(sys.stdin.buffer.read(size))
+        if msg.get('op')=='watch':
+            watch()
+            return
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        response=handle(msg)
     except Exception:
         response={'status':'format'}
-    payload=json.dumps(response).encode()
-    sys.stdout.buffer.write(struct.pack('=I',len(payload))+payload)
+    send(response)
 
 if __name__=='__main__': main()

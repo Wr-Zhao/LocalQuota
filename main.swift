@@ -36,6 +36,37 @@ final class Model: ObservableObject {
     @Published var ag: Pair?
     @Published var online = false
     @Published var busy = false
+    @Published var requested = false
+    @Published var notice = ""
+    func manualRefresh() {
+        guard !requested else {return}
+        requested=true
+        let start=Date().timeIntervalSince1970
+        let dir=GeminiPanel.file.deletingLastPathComponent()
+        let web = !active.isEmpty
+        if web { try? Data(UUID().uuidString.utf8).write(to:dir.appendingPathComponent("refresh.request"),options:.atomic) }
+        notice = web ? "正在请求同步…" : "正在刷新…"
+        refresh()
+        let count=max(1,active.count)
+        func check(_ step:Int) {
+            DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in
+                guard let self else {return}
+                if web {self.accounts=GeminiPanel.accounts()}
+                let fresh=self.active.filter { ($0.pair?.at ?? 0) >= start }.count
+                let ack=(try? dir.appendingPathComponent("refresh.ack").resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
+                if web && fresh<count && (step<3 || (ack>=start-0.1 && step<min(90,24*count))) {
+                    check(step+1)
+                    return
+                }
+                self.now=Date().timeIntervalSince1970
+                self.notice = !web ? "已检查本机记录" : fresh==count ? "已同步" : ack<start-0.1 ? "请连接 Chrome 扩展" : "部分账号未更新"
+                self.requested=false
+                let message=self.notice
+                DispatchQueue.main.asyncAfter(deadline:.now()+3) { if self.notice==message {self.notice=""} }
+            }
+        }
+        check(1)
+    }
     @Published var now = Date().timeIntervalSince1970
     @Published var top = false
     var updated: (() -> Void)?
@@ -129,7 +160,7 @@ struct GroupPanel: View {
         VStack(spacing:0) {
             HStack(spacing:6) {
                 Image(systemName:symbol).foregroundStyle(color).font(.system(size:14,weight:.bold))
-                Text(name).font(.system(size:14,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.72)
+                Text(name).font(.system(size:14,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.76).frame(maxWidth:symbol == "sparkles" ? 110 : nil)
             }
             HStack(spacing:4) {
                 Dial(l:pair?.short,title:symbol == "sparkles" ? "当前" : "5 小时",color:color,now:now)
@@ -150,7 +181,7 @@ struct Widget: View {
         HStack(spacing:8) {
             GroupPanel(name:"Codex",symbol:"chevron.left.forwardslash.chevron.right",color:mint,pair:model.cx,now:model.now,offline:false,loading:model.busy)
             divider
-            GroupPanel(name:"Gemini · Antigravity",symbol:"sparkle",color:sky,pair:model.ag,now:model.now,offline:!model.online,loading:model.busy)
+            GroupPanel(name:model.columns==2 ? "Antigravity" : "Gemini · Antigravity",symbol:"sparkle",color:sky,pair:model.ag,now:model.now,offline:!model.online,loading:model.busy)
             if model.accounts.isEmpty {
                 divider
                 appPanel("Gemini App",model.standalone)
@@ -169,6 +200,23 @@ struct Widget: View {
          .background(RoundedRectangle(cornerRadius:25,style:.continuous)
             .fill(LinearGradient(colors:[Color(red:0.105,green:0.14,blue:0.17),Color(red:0.065,green:0.073,blue:0.102)],startPoint:.topLeading,endPoint:.bottomTrailing)).opacity(0.96))
          .overlay(RoundedRectangle(cornerRadius:25,style:.continuous).strokeBorder(.white.opacity(0.17),lineWidth:1))
+         .overlay(alignment:.topTrailing) {
+            Button(action:{model.manualRefresh()}) {
+                Image(systemName:"arrow.clockwise")
+                    .font(.system(size:12,weight:.semibold)).foregroundStyle(.white.opacity(0.95))
+                    .rotationEffect(.degrees(model.requested ? 360 : 0))
+                    .animation(model.requested ? .linear(duration:0.85).repeatForever(autoreverses:false) : nil,value:model.requested)
+                    .frame(width:25,height:25).background(.white.opacity(0.13),in:Circle())
+            }.buttonStyle(.plain).accessibilityLabel("立即刷新").help("刷新本机记录，并请求已连接的 Chrome 扩展同步")
+             .padding(.trailing,7).padding(.top,6)
+         }
+         .overlay(alignment:.bottomTrailing) {
+            if !model.notice.isEmpty {
+                Text(model.notice).font(.system(size:11,weight:.medium)).foregroundStyle(.white)
+                    .padding(.vertical,5).frame(width:166).background(Color(white:0.18),in:Capsule())
+                    .padding(.trailing,15).padding(.bottom,9)
+            }
+         }
          .environment(\.colorScheme,.dark)
     }
 }
@@ -198,6 +246,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, event.window === self.win else { return event }
             if event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
                 NSMenu.popUpContextMenu(self.menu(),with:event,for:self.host)
+            } else if event.locationInWindow.x >= self.win.frame.width-35 && event.locationInWindow.y >= self.win.frame.height-35 {
+                self.model.manualRefresh()
             } else { self.win.performDrag(with:event) }
             return nil
         }
@@ -227,7 +277,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             it.target=self
             m.addItem(it)
         }
-        item("立即刷新",#selector(refresh))
+        item("立即刷新",#selector(manual))
         item(model.top ? "放回桌面" : "窗口置顶",#selector(pin))
         item("移到右上角",#selector(place))
         m.addItem(.separator())
@@ -266,6 +316,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item("退出小组件",#selector(stop))
         return m
     }
+    @objc func manual() { model.manualRefresh() }
     @objc func refresh() { model.refresh() }
     @objc func pin() { model.top.toggle(); win.level=model.top ? .floating : desktop; win.orderFrontRegardless() }
     @objc func openAG() { NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications/Antigravity.app")) }

@@ -21,6 +21,14 @@ async function cleanup() {
     if(!t.active && !t.pinned && isUsage(t.pendingUrl||t.url)) await chrome.tabs.remove(t.id);
   } catch {}
 }
+let port;
+function listen() {
+  if (port) return;
+  port=chrome.runtime.connectNative(host);
+  port.onMessage.addListener(message=>{if(message.refresh) sync();});
+  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;port=null;});
+  port.postMessage({op:'watch'});
+}
 let busy=false;
 async function sync() {
   if(busy) return;
@@ -28,6 +36,7 @@ async function sync() {
   try {
     await cleanup();
     const conf=await native({op:'config'});
+    if(conf.slots) listen();
     if(!conf.slots?.length) return await status('setup');
     const [window]=await chrome.windows.getAll({windowTypes:['normal']}).then(ws=>ws.filter(w=>!w.incognito));
     if(!window) return;
