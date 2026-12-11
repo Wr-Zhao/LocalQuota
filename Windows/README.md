@@ -14,7 +14,7 @@
 
 ## 快速开始
 
-[下载 Windows x64 便携包](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.1/LocalQuota-Windows-x64.zip)，完整解压到当前用户可写的固定目录。包内含 Python、PyQt5 和 psutil。升级前先从托盘退出旧版，再解压新版。移动文件夹后请重新注册浏览器绑定和快捷方式。
+[下载 Windows x64 便携包](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.2/LocalQuota-Windows-x64.zip)，完整解压到当前用户可写的固定目录。包内含 Python、PyQt5 和 psutil。升级前先从托盘退出旧版，再解压新版。移动文件夹后请重新注册浏览器绑定和快捷方式。
 
 1. **直接运行**：双击目录中的 `启动 LocalQuota.vbs`（无黑框启动）。
 2. **安装快捷方式与开机自启**：双击 `安装.bat`，自动检测 Python / PyQt5 环境、创建桌面和开始菜单快捷方式、可选开启开机登录自启并启动小组件。

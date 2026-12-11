@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import winreg
+from functools import lru_cache
+from pathlib import Path
 from typing import Callable
 
 from PyQt5.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
@@ -16,6 +19,7 @@ from PyQt5.QtGui import (
     QLinearGradient,
     QPainter,
     QPainterPath,
+    QPixmap,
     QPen,
 )
 from PyQt5.QtWidgets import (
@@ -45,6 +49,35 @@ def _make_font(px: float, weight: int = QFont.Normal) -> QFont:
     return font
 
 
+@lru_cache(maxsize=1)
+def _codex_icon() -> QPixmap:
+    """Load the logo from the current user's installed Codex package."""
+    packages = r"Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"
+    roots = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, packages) as key:
+            for i in range(winreg.QueryInfoKey(key)[0]):
+                name = winreg.EnumKey(key, i)
+                if name.startswith("OpenAI.Codex_"):
+                    with winreg.OpenKey(key, name) as package:
+                        roots.append(Path(winreg.QueryValueEx(package, "PackageRootFolder")[0]))
+    except OSError:
+        pass
+    if not roots:
+        try:
+            import psutil
+            for process in psutil.process_iter(["name", "exe"]):
+                if (process.info["name"] or "").lower() == "codex.exe" and process.info["exe"]:
+                    roots.extend(p for p in Path(process.info["exe"]).parents if p.name.startswith("OpenAI.Codex_"))
+        except (ImportError, OSError):
+            pass
+    for root in roots:
+        icon = root / "assets" / "Square44x44Logo.targetsize-48_altform-unplated.png"
+        if icon.is_file():
+            return QPixmap(str(icon))
+    return QPixmap()
+
+
 class GroupIconWidget(QWidget):
     """Crisp vector icon for Codex, Antigravity, and Gemini panels."""
 
@@ -61,6 +94,11 @@ class GroupIconWidget(QWidget):
         cx, cy = self.width() / 2.0, self.height() / 2.0
 
         if self._kind == "codex":
+            icon = _codex_icon()
+            if not icon.isNull():
+                p.setRenderHint(QPainter.SmoothPixmapTransform)
+                p.drawPixmap(self.rect(), icon)
+                return
             # Sleek rounded square badge with ">_" motif
             rect = QRectF(1.5, 1.5, 15.0, 15.0)
             grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
