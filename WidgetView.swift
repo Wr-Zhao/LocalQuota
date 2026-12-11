@@ -46,6 +46,8 @@ struct GroupPanel: View {
   var syncing = false
   var synced = false
   var reservesRefreshSpace = false
+  var scrollingWidth: CGFloat? = nil
+  @State private var nearRefreshButton = false
   var retry: (() -> Void)? = nil
   var interval: Int = 10
   private static let clock: DateFormatter = {
@@ -110,7 +112,7 @@ struct GroupPanel: View {
         Text(name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(
           0.76
         ).frame(maxWidth: symbol == "sparkles" ? 97 : nil)
-      }.frame(height: 19).padding(.trailing, reservesRefreshSpace ? 24 : 0)
+      }.frame(height: 19).padding(.trailing, (reservesRefreshSpace || nearRefreshButton) ? 24 : 0)
       HStack(spacing: 4) {
         Dial(l: pair?.short, title: symbol == "sparkles" ? "当前" : "5 小时", color: color, now: now)
         Dial(l: pair?.week, title: "每周", color: color, now: now)
@@ -123,6 +125,11 @@ struct GroupPanel: View {
         }
       }.padding(.top, 5)
     }.frame(width: 150)
+      .onGeometryChange(for: Bool.self) { geometry in
+        guard let scrollingWidth else { return false }
+        let center = geometry.frame(in: .named("quotaViewport")).midX
+        return center > scrollingWidth - 99 && center < scrollingWidth + 15
+      } action: { nearRefreshButton = $0 }
   }
 }
 private struct RefreshButtonStyle: ButtonStyle {
@@ -188,7 +195,8 @@ struct Widget: View {
       name: title, symbol: "sparkles", color: Color(red: 0.76, green: 0.65, blue: 1), pair: pair,
       now: model.now, offline: false, loading: false, issue: issue,
       syncing: model.webPending.contains(key), synced: model.webSucceeded.contains(key),
-      reservesRefreshSpace: rightmost, retry: retry, interval: model.interval)
+      reservesRefreshSpace: rightmost, scrollingWidth: model.active.count > 2 ? model.width : nil,
+      retry: retry, interval: model.interval)
   }
   var contents: some View {
     HStack(spacing: 8) {
@@ -211,7 +219,7 @@ struct Widget: View {
       ForEach(model.active) { row in
         divider
         appPanel("Gemini · " + row.label, row.pair, model.webIssue(row), account: row.account,
-          rightmost: model.active.count > 2 || row.id == model.active.last?.id)
+          rightmost: model.active.count <= 2 && row.id == model.active.last?.id)
       }
     }.padding(.horizontal, 12).frame(height: 146)
   }
@@ -219,6 +227,7 @@ struct Widget: View {
     Group {
       if model.active.count > 2 { ScrollView(.horizontal) { contents } } else { contents }
     }.foregroundStyle(.white).frame(width: model.width, height: 146)
+      .coordinateSpace(name: "quotaViewport")
       .background(
         RoundedRectangle(cornerRadius: 21, style: .continuous)
           .fill(

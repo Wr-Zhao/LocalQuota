@@ -276,7 +276,7 @@ async function scan(windowId,slot,signal,wake) {
 async function manualRequest(id, sender) {
   try {
     await initialized;
-    if (sender && (sender.tab.incognito || new URL(sender.url).hash!=='#lq-sync='+id)) return false;
+    if (sender && new URL(sender.url).hash!=='#lq-sync='+id) return false;
     const claim=await native({op:'claim',id,wake:Boolean(sender)});
     if (claim.status!=='ok') return false;
     const request={account:claim.account,wakeSlot:claim.wakeSlot};
@@ -302,7 +302,7 @@ async function passiveSave(data) {
 }
 
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-  if (sender.id!==chrome.runtime.id || sender.frameId!==0 || !sender.tab || !isUsage(sender.url)) return;
+  if (sender.id!==chrome.runtime.id || sender.frameId!==0 || !sender.tab || sender.tab.incognito || !isUsage(sender.url)) return;
   if (msg.type==='usage-wake') {
     void manualRequest(msg.id,sender).then(reply);
     return true;
