@@ -1,0 +1,438 @@
+import AppKit
+import Combine
+import SwiftUI
+
+final class WidgetHost: NSHostingView<Widget> {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+  let model = Model()
+  var win: NSWindow!
+  var host: NSHostingView<Widget>!
+  var monitor: Any?
+  var statusItem: NSStatusItem?
+  #if DEBUG
+    var snapshots = 0
+  #endif
+  let desktop = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+  func applicationDidFinishLaunching(_ note: Notification) {
+    host = WidgetHost(rootView: Widget(model: model))
+    let size = NSSize(width: model.width, height: 146)
+    host.frame = NSRect(origin: .zero, size: size)
+    win = NSWindow(
+      contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    win.contentView = host
+    win.isMovableByWindowBackground = true
+    win.isOpaque = false
+    win.backgroundColor = .clear
+    win.hasShadow = true
+    win.level = desktop
+    win.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+    if !win.setFrameUsingName("LocalQuotaCompact", force: false)
+      || !NSScreen.screens.contains(where: { $0.visibleFrame.contains(win.frame) })
+    {
+      place()
+    }
+    win.setFrameAutosaveName("LocalQuotaCompact")
+    resize()
+    win.orderFrontRegardless()
+    monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
+      [weak self] event in
+      guard let self, event.window === self.win,
+        event.type == .rightMouseDown || event.modifierFlags.contains(.control)
+      else { return event }
+      NSMenu.popUpContextMenu(self.menu(), with: event, for: self.host)
+      return nil
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(refresh), name: NSWorkspace.didWakeNotification, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(screen), name: NSApplication.didChangeScreenParametersNotification,
+      object: nil)
+    updateStatus()
+    model.updated = { [weak self] in
+      self?.resize()
+      self?.updateStatus()
+      #if DEBUG
+        self?.verify()
+      #endif
+    }
+    model.start()
+  }
+  func resize() {
+    var r = win.frame
+    guard r.width != model.width else { return }
+    r.origin.x = r.maxX - model.width
+    r.size.width = model.width
+    win.setFrame(r, display: true)
+    screen()
+  }
+  @objc func screen() {
+    if !NSScreen.screens.contains(where: { $0.visibleFrame.contains(win.frame) }) { place() }
+  }
+  @objc func place() {
+    if let r = NSScreen.main?.visibleFrame {
+      win.setFrameOrigin(NSPoint(x: r.maxX - model.width - 24, y: r.maxY - 212))
+    }
+  }
+  func menu() -> NSMenu {
+    let m = NSMenu()
+    func item(_ title: String, _ action: Selector) {
+      let it = NSMenuItem(title: title, action: action, keyEquivalent: "")
+      it.target = self
+      m.addItem(it)
+    }
+    item("立即刷新", #selector(manual))
+    item(model.top ? "放回桌面" : "窗口置顶", #selector(pin))
+    item("移到右上角", #selector(place))
+    m.addItem(.separator())
+    item("在菜单栏显示 Codex 额度", #selector(toggleMenu))
+    m.items.last?.state = statusItem == nil ? .off : .on
+    item("登录时启动", #selector(toggleLogin))
+    m.items.last?.state = loginEnabled ? .on : .off
+    let interval = NSMenuItem(title: "网页同步频率", action: nil, keyEquivalent: "")
+    let options = NSMenu()
+    let minutes = model.interval
+    for n in [10, 15, 30, 0] {
+      let it = NSMenuItem(
+        title: n == 0 ? "仅手动" : "每 " + String(n) + " 分钟", action: #selector(setInterval(_:)),
+        keyEquivalent: "")
+      it.tag = n
+      it.target = self
+      it.state = n == minutes ? .on : .off
+      options.addItem(it)
+    }
+    interval.submenu = options
+    m.addItem(interval)
+    m.addItem(.separator())
+    item("打开 Antigravity", #selector(openAG))
+    item("打开 Gemini App", #selector(openNative))
+    item("添加或更新 Gemini 账号…", #selector(bindWeb))
+    if !model.accounts.isEmpty {
+      for row in model.accounts {
+        let account = NSMenuItem(
+          title: "显示并同步 · " + row.label + "  (u/" + String(row.slot) + ")",
+          action: #selector(toggleAccount(_:)), keyEquivalent: "")
+        account.state = row.enabled ? .on : .off
+        account.target = self
+        account.representedObject = row.account
+        m.addItem(account)
+      }
+      let remove = NSMenuItem(title: "移除 Gemini 账号", action: nil, keyEquivalent: "")
+      let sub = NSMenu()
+      for row in model.accounts {
+        let it = NSMenuItem(
+          title: row.label, action: #selector(removeAccount(_:)), keyEquivalent: "")
+        it.representedObject = row.account
+        it.target = self
+        sub.addItem(it)
+      }
+      remove.submenu = sub
+      m.addItem(remove)
+    }
+    item("Gemini 网页同步诊断…", #selector(diagnose))
+    item("在访达中显示浏览器扩展", #selector(showExtension))
+    if GeminiPanel.bound {
+      item("停用同步并移除所有账号…", #selector(disconnect))
+    } else {
+      item("导入 Gemini App 用量…", #selector(importPanel))
+      item("从用量面板自动读取（辅助功能）…", #selector(panelAccess))
+    }
+    if !GeminiPanel.bound { item("清除 Gemini App 快照", #selector(clearPanel)) }
+    item("查看 Gemini 网页用量（核对账号）", #selector(openGemini))
+    m.addItem(.separator())
+    item("退出小组件", #selector(stop))
+    return m
+  }
+  var intervalFile: URL {
+    GeminiPanel.file.deletingLastPathComponent().appendingPathComponent("interval")
+  }
+  @objc func setInterval(_ sender: NSMenuItem) {
+    do {
+      try FileManager.default.createDirectory(
+        at: intervalFile.deletingLastPathComponent(), withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+      try String(sender.tag).write(to: intervalFile, atomically: true, encoding: .utf8)
+      model.interval = sender.tag
+    } catch { showError("暂时无法保存同步频率") }
+  }
+  func showError(_ title: String) {
+    let a = NSAlert()
+    a.messageText = title
+    NSApp.activate(ignoringOtherApps: true)
+    a.runModal()
+  }
+  var loginEnabled: Bool {
+    FileManager.default.fileExists(
+      atPath: NSString(string: "~/Library/LaunchAgents/local.mac.LocalQuota.plist")
+        .expandingTildeInPath)
+  }
+  @objc func toggleLogin() {
+    guard let url = Bundle.main.url(forResource: "login", withExtension: "sh") else { return }
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/bin/bash")
+    task.arguments = [url.path, loginEnabled ? "disable" : "enable"]
+    task.terminationHandler = { [weak self] p in
+      if p.terminationStatus != 0 {
+        DispatchQueue.main.async { self?.showError("无法修改登录启动，请检查应用安装位置。") }
+      }
+    }
+    do { try task.run() } catch { showError("无法启动登录项设置脚本") }
+  }
+  @objc func toggleMenu() {
+    UserDefaults.standard.set(statusItem == nil, forKey: "ShowInMenuBar")
+    updateStatus()
+  }
+  func updateStatus() {
+    guard UserDefaults.standard.bool(forKey: "ShowInMenuBar") else {
+      if let item = statusItem {
+        NSStatusBar.system.removeStatusItem(item)
+        statusItem = nil
+      }
+      return
+    }
+    if statusItem == nil {
+      statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    }
+    if let button = statusItem?.button {
+      button.image = NSImage(
+        systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: "LocalQuota"
+      )
+      button.imagePosition = .imageLeading
+      if let l = model.cx?.short, l.valid(model.now) {
+        button.title = " " + String(Int(l.pct.rounded())) + "%"
+      } else {
+        button.title = " —"
+      }
+      button.toolTip = "LocalQuota · Codex 5 小时剩余"
+      button.target = self
+      button.action = #selector(openMenu)
+    }
+  }
+  @objc func openMenu() {
+    guard let button = statusItem?.button else { return }
+    menu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+  }
+  @objc func manual() { model.manualRefresh() }
+  @objc func refresh() { model.refresh() }
+  @objc func pin() {
+    model.top.toggle()
+    win.level = model.top ? .floating : desktop
+    win.orderFrontRegardless()
+  }
+  func launch(_ id: String) {
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
+      showError("未找到该应用，请确认已经安装")
+      return
+    }
+    NSWorkspace.shared.open(url)
+  }
+  @objc func openAG() { launch("com.google.antigravity") }
+  @objc func openGemini() {
+    let slot = model.active.first?.slot ?? 0
+    NSWorkspace.shared.open(
+      URL(string: "https://gemini.google.com/usage?authuser=" + String(slot))!)
+  }
+  @objc func openNative() { launch("com.google.GeminiMacOS") }
+  @objc func diagnose() {
+    let a = NSAlert()
+    let name = GeminiPanel.bindings?.browser ?? "Chrome"
+    let rows = GeminiPanel.accounts().filter { $0.enabled }
+    a.messageText = rows.isEmpty ? "未启用网页同步" : name + (GeminiPanel.connected ? " 扩展已连接" : " 扩展未连接")
+    var lines = rows.map { row in
+      row.label + " (u/" + String(row.slot) + ") · "
+        + (row.issue ?? (row.pair?.source == "web" ? "已收到网页数据" : "等待同步"))
+    }
+    lines.append("在同一浏览器用户配置中登录所选账号，至少保留一个普通窗口。若登录顺序改变，请核对用量页的账号序号。")
+    lines.append("首次连接请进入扩展管理页，开启开发者模式，加载下方文件夹。升级后请重新加载扩展，点击扩展图标同步。")
+    lines.append("~/Applications/LocalQuota.app/Contents/Resources/extension")
+    a.informativeText = lines.joined(separator: "\n")
+    a.addButton(withTitle: "关闭")
+    a.addButton(withTitle: "显示扩展文件夹")
+    NSApp.activate(ignoringOtherApps: true)
+    if a.runModal() == .alertSecondButtonReturn { showExtension() }
+  }
+  @objc func showExtension() {
+    if let url = Bundle.main.resourceURL?.appendingPathComponent("extension") {
+      NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+  }
+  var bridgeError = ""
+  func bridge(_ arg: String, _ data: Data = Data()) -> Bool {
+    guard let url = Bundle.main.url(forResource: "native-host", withExtension: nil) else {
+      return false
+    }
+    let proc = Process()
+    let input = Pipe()
+    proc.executableURL = url
+    proc.arguments = [arg]
+    proc.standardInput = input
+    let errors = Pipe()
+    bridgeError = "请检查应用安装位置和写入权限"
+    proc.standardError = errors
+    do {
+      try proc.run()
+      input.fileHandleForWriting.write(data)
+      input.fileHandleForWriting.closeFile()
+      let errorText = String(
+        decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self
+      ).trimmingCharacters(in: .whitespacesAndNewlines)
+      proc.waitUntilExit()
+      if !errorText.isEmpty && errorText.count < 80 { bridgeError = errorText }
+      return proc.terminationStatus == 0
+    } catch { return false }
+  }
+  func reloadAccounts() {
+    model.bound = GeminiPanel.bound
+    model.accounts = GeminiPanel.accounts()
+    resize()
+    model.refresh()
+  }
+  func changeAccount(_ sender: NSMenuItem, _ action: String) {
+    guard let key = sender.representedObject as? String,
+      let d = try? JSONSerialization.data(withJSONObject: ["account": key])
+    else { return }
+    if bridge(action, d) { reloadAccounts() } else { NSSound.beep() }
+  }
+  @objc func toggleAccount(_ sender: NSMenuItem) { changeAccount(sender, "--toggle") }
+  @objc func removeAccount(_ sender: NSMenuItem) { changeAccount(sender, "--remove") }
+  @objc func disconnect() {
+    let alert = NSAlert()
+    alert.messageText = "移除所有 Gemini 账号及本机额度缓存？"
+    alert.addButton(withTitle: "取消")
+    alert.addButton(withTitle: "移除全部")
+    NSApp.activate(ignoringOtherApps: true)
+    guard alert.runModal() == .alertSecondButtonReturn else { return }
+    if bridge("--disconnect") {
+      model.standalone = nil
+      reloadAccounts()
+    }
+  }
+  @objc func bindWeb() {
+    let a = NSAlert()
+    a.messageText = "添加或更新 Gemini 账号"
+    a.informativeText =
+      "请输入 Google 邮箱和浏览器账号序号。默认账号填 0，网址含 /u/1/ 时填 1。同一邮箱再次添加会更新设置。本机保存昵称、邮箱摘要和序号。所选浏览器用于全部账号，需加载一次扩展，按设定频率短暂打开后台用量页。"
+    let label = NSTextField(frame: NSRect(x: 0, y: 68, width: 310, height: 24))
+    label.placeholderString = "显示昵称（最多 16 个字符）"
+    let email = NSTextField(frame: NSRect(x: 0, y: 34, width: 310, height: 24))
+    email.placeholderString = "Google 账号邮箱"
+    let slot = NSTextField(frame: NSRect(x: 0, y: 0, width: 310, height: 24))
+    slot.placeholderString = "浏览器账号序号（0–99）"
+    let browser = NSPopUpButton(frame: NSRect(x: 0, y: 102, width: 310, height: 26))
+    browser.addItems(withTitles: [
+      "Chrome", "Edge", "Brave", "Arc", "Chromium", "Chrome Beta", "Chrome Canary",
+    ])
+    browser.selectItem(withTitle: GeminiPanel.bindings?.browser ?? "Chrome")
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: 310, height: 132))
+    view.addSubview(browser)
+    view.addSubview(label)
+    view.addSubview(email)
+    view.addSubview(slot)
+    label.nextKeyView = email
+    email.nextKeyView = slot
+    a.accessoryView = view
+    a.window.initialFirstResponder = label
+    a.addButton(withTitle: "绑定并显示扩展")
+    a.addButton(withTitle: "取消")
+    NSApp.activate(ignoringOtherApps: true)
+    while a.runModal() == .alertFirstButtonReturn {
+      guard let n = Int(slot.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)),
+        (0...99).contains(n)
+      else {
+        a.messageText = "账号序号应为 0 到 99"
+        continue
+      }
+      if let d = try? JSONSerialization.data(withJSONObject: [
+        "email": email.stringValue, "slot": n, "label": label.stringValue,
+        "browser": browser.titleOfSelectedItem ?? "Chrome",
+      ]),
+        bridge("--bind", d)
+      {
+        try? FileManager.default.removeItem(at: GeminiPanel.file)
+        model.standalone = nil
+        reloadAccounts()
+        showExtension()
+        return
+      }
+      a.messageText = bridgeError
+    }
+  }
+  @objc func panelAccess() {
+    let a = NSAlert()
+    a.messageText = AXIsProcessTrusted() ? "辅助功能已授权" : "允许读取 Gemini 用量面板？"
+    a.informativeText =
+      "可选。macOS 的辅助功能权限允许访问其他应用的界面。此版本仅读取 Gemini 中已打开、刚更新的中文「用量限额」窗口。打开该面板后右键刷新小组件即可。也可以不授权，改用手动导入。"
+    a.addButton(withTitle: AXIsProcessTrusted() ? "立即刷新" : "打开系统设置")
+    a.addButton(withTitle: "取消")
+    NSApp.activate(ignoringOtherApps: true)
+    if a.runModal() == .alertFirstButtonReturn {
+      if AXIsProcessTrusted() {
+        refresh()
+      } else {
+        NSWorkspace.shared.open(
+          URL(
+            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        )
+      }
+    }
+  }
+  @objc func clearPanel() {
+    try? FileManager.default.removeItem(at: GeminiPanel.file)
+    model.standalone = nil
+  }
+  @objc func importPanel() {
+    let a = NSAlert()
+    a.messageText = "导入独立 Gemini 用量"
+    a.informativeText = "请先核对账号。粘贴中文用量页的两个周期，或按示例修改已用百分比和重置时间。"
+    let field = NSTextField(wrappingLabelWithString: "")
+    field.isEditable = true
+    field.isSelectable = true
+    field.isBordered = true
+    field.drawsBackground = true
+    field.backgroundColor = .textBackgroundColor
+    field.frame = NSRect(x: 0, y: 0, width: 340, height: 86)
+    field.stringValue = "当前用量 已使用 __% 重置时间：__:__\n每周限额 已使用 __% 重置时间：__月__日__:__"
+    a.accessoryView = field
+    a.window.initialFirstResponder = field
+    a.addButton(withTitle: "保存快照")
+    a.addButton(withTitle: "取消")
+    NSApp.activate(ignoringOtherApps: true)
+    while a.runModal() == .alertFirstButtonReturn {
+      if let p = GeminiPanel.parse(field.stringValue), (try? GeminiPanel.save(p)) != nil {
+        model.standalone = p
+        model.now = Date().timeIntervalSince1970
+        return
+      }
+      a.messageText = "未保存，请检查已用百分比和重置时间"
+    }
+  }
+  @objc func stop() { NSApp.terminate(nil) }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    place()
+    win.orderFrontRegardless()
+    refresh()
+    return true
+  }
+  #if DEBUG
+    func verify() {
+      guard CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--verify", snapshots < 2
+      else { return }
+      let dir = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+      guard dir.path.hasPrefix("/private/tmp/LocalQuota.") else { return }
+      snapshots += 1
+      let index = snapshots
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        let v = self.host!
+        guard self.win.isVisible, self.win.isOnActiveSpace,
+          let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)
+        else { return }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(
+          to: dir.appendingPathComponent("live\(index).png"), options: .withoutOverwriting)
+      }
+    }
+  #endif
+}

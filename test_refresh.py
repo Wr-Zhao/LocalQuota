@@ -10,15 +10,21 @@ with tempfile.TemporaryDirectory() as home:
   payload=b'{"op":"watch"}'
   p.stdin.write(struct.pack('=I',len(payload))+payload)
   p.stdin.flush()
-  time.sleep(0.7)
+  def receive():
+   assert select.select([p.stdout],[],[],4)[0]
+   size=struct.unpack('=I',p.stdout.read(4))[0]
+   return json.loads(p.stdout.read(size))
+  assert receive()=={'ready':True}
+  (root/'temp').write_text('15')
+  (root/'temp').replace(root/'interval')
+  assert receive()=={'configure':True}
   for i in range(2):
    tmp=root/'temp'
    tmp.write_text(str(i))
    tmp.replace(root/'refresh.request')
-   assert select.select([p.stdout],[],[],4)[0]
-   size=struct.unpack('=I',p.stdout.read(4))[0]
-   print(p.stdout.read(size))
+   assert receive()=={'refresh':True}
   p.stdin.close()
-  print(p.wait(2))
+  assert p.wait(2)==0
+  print("Native watch and refresh passed")
  finally:
   if p.poll() is None: p.kill()

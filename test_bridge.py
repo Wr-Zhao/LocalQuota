@@ -7,7 +7,6 @@ class Tests(unittest.TestCase):
         t=tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         b.BASE=Path(t.name)/'data'
-        b.HOST=Path(t.name)/'host.json'
         b.bind('one@example.org',0,'One')
         b.bind('two@example.org',1,'Two')
         self.keys=[r['account'] for r in b.accounts()]
@@ -45,10 +44,45 @@ class Tests(unittest.TestCase):
         b.change('--remove',self.keys[1])
         self.assertFalse(b.cache(self.keys[1]).exists())
         self.assertEqual(len(b.accounts()),1)
+    def test_clock(self):
+        now=dt.datetime(2026,12,31,22,0,0)
+        def limit(t,w=False):
+            return b.limit(dict(used=12,reset=t),w,now)['reset']-now.timestamp()
+        self.assertEqual(limit('21:59'),0)
+        self.assertEqual(limit('21:57',True),86400-180)
+        self.assertEqual(limit('06:00'),28800)
+        self.assertEqual(limit('1月1日06:00',True),28800)
+        with self.assertRaises(ValueError): limit('14:00')
+        with self.assertRaises(ValueError): limit('13月31日06:00',True)
+    def test_reorder(self):
+        before=b.accounts()
+        slots=[dict(slot=1-i,account=self.keys[i]) for i in (0,1)]
+        for bad in [slots[:1],[slots[0],slots[0]],[slots[0],dict(slot=0,account='f'*64)]]:
+            self.assertEqual(b.handle(dict(op='reorder',slots=bad))['status'],'account')
+            self.assertEqual(b.accounts(),before)
+        self.assertEqual(b.handle(dict(op='reorder',slots=slots))['status'],'ok')
+        self.assertEqual([x['slot'] for x in b.accounts()],[1,0])
+        m=self.msg(0)
+        self.assertEqual(b.handle(m)['status'],'account')
+        m['slot']=1
+        self.assertEqual(b.handle(m)['status'],'ok')
+        self.assertTrue(b.cache(self.keys[0]).exists())
+        self.assertFalse(b.cache(self.keys[1]).exists())
+    def test_issue_and_browser(self):
+        b.handle(dict(op='issue',slot=0,code='timeout'))
+        self.assertTrue(b.issue(self.keys[0]).exists())
+        b.handle(self.msg(0))
+        self.assertFalse(b.issue(self.keys[0]).exists())
+        b.bind('one@example.org',0,'One','Edge')
+        self.assertTrue(b.host('Edge').exists())
+        self.assertFalse(b.host('Chrome').exists())
+        (b.BASE/'interval').write_text('0')
+        self.assertEqual(b.handle(dict(op='config'))['interval'],0)
+        with self.assertRaises(ValueError): b.bind('one@example.org',0,'One','../../other')
     def test_protocol(self):
         env=dict(os.environ,HOME=str(b.BASE.parent))
         raw=b'{"op":"config"}'
         res=subprocess.check_output(['./native-host',b.ORIGIN],input=struct.pack('=I',len(raw))+raw,env=env)
         self.assertEqual(struct.unpack('=I',res[:4])[0],len(res)-4)
-        self.assertEqual(json.loads(res[4:]),{'slots':[]})
+        self.assertEqual(json.loads(res[4:]),{'slots':[],'interval':10})
 if __name__=='__main__': unittest.main()

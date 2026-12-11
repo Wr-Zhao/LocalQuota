@@ -3,7 +3,11 @@ from pathlib import Path
 home=Path.home()
 def antigravity():
     root=home/'.gemini/antigravity/daemon'
-    files=sorted(root.glob("hub_*.json"),key=lambda p:p.stat().st_mtime,reverse=True)
+    candidates=[]
+    for path in root.glob("hub_*.json"):
+        try: candidates.append((path.stat().st_mtime,path))
+        except OSError: continue
+    files=[p for _,p in sorted(candidates,reverse=True)]
     for path in files[:4]:
         try:
             if path.is_symlink() or path.stat().st_uid!=os.getuid(): continue
@@ -13,7 +17,8 @@ def antigravity():
             token=d['csrfToken']
             if not 0<port<65536 or pid<=1 or not re.fullmatch(r'[a-zA-Z0-9._=-]{1,256}',token): continue
             cmd=subprocess.check_output(['/bin/ps','-p',str(pid),'-o','comm='],text=True,timeout=3).strip()
-            if not cmd.endswith('/Antigravity.app/Contents/Resources/bin/language_server') and Path(cmd).name not in ('agy','language_server'): continue
+            server=Path(cmd)
+            if not (server.name=='agy' or (re.fullmatch(r'language_server(?:_[a-zA-Z0-9_-]+)?',server.name) and '/Antigravity.app/Contents/Resources/' in cmd)): continue
             ports=subprocess.check_output(['/usr/sbin/lsof','-nP','-a','-p',str(pid),'-iTCP:'+str(port),'-sTCP:LISTEN'],text=True,timeout=4)
             if not re.search(r'127\.0\.0\.1:'+str(port)+r' \(LISTEN\)',ports): continue
             url=f'http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary'
@@ -64,22 +69,25 @@ def codex():
                 lines=fh.read().splitlines()
             for line in reversed(lines):
                 if b'"type":"token_count"' not in line[:200] or b'"rate_limits"' not in line: continue
-                event=json.loads(line)
-                if event.get('type')!='event_msg' or event['payload'].get('type')!='token_count': continue
-                rl=event['payload'].get('rate_limits') or {}
-                if rl.get('limit_id') not in ('codex',None): continue
-                at=epoch(event['timestamp'])
-                if latest and at<=latest['at']: break
-                result={}
-                for slot in ('primary','secondary'):
-                    w=rl.get(slot) or {}
-                    k={300:'short',10080:'week'}.get(w.get('window_minutes'))
-                    used=w.get('used_percent')
-                    if k and isinstance(used,(int,float)) and 0<=used<=100:
-                        result[k]={'pct':100-used,'reset':w.get('resets_at')}
-                if result:
-                    latest=dict(result,at=at)
-                    break
+                try:
+                    event=json.loads(line)
+                    if event.get('type')!='event_msg' or event['payload'].get('type')!='token_count': continue
+                    rl=event['payload'].get('rate_limits') or {}
+                    if rl.get('limit_id') not in ('codex',None): continue
+                    at=epoch(event['timestamp'])
+                    if latest and at<=latest['at']: break
+                    result={}
+                    for slot in ('primary','secondary'):
+                        w=rl.get(slot) or {}
+                        k={300:'short',10080:'week'}.get(w.get('window_minutes'))
+                        used=w.get('used_percent')
+                        if k and isinstance(used,(int,float)) and 0<=used<=100 and (w.get('resets_at') is None or isinstance(w['resets_at'],(int,float)) and 0 < w['resets_at'] < 1e11):
+                            result[k]={'pct':100-used,'reset':w.get('resets_at')}
+                    if result:
+                        latest=dict(result,at=at)
+                        break
+                except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
+                    continue
         except (ValueError,OSError,KeyError,TypeError): continue
     return latest
 
