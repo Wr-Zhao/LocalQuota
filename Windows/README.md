@@ -14,6 +14,8 @@
 
 ## 快速开始
 
+[下载 Windows x64 便携包](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.1/LocalQuota-Windows-x64.zip)，完整解压到当前用户可写的固定目录。包内含 Python、PyQt5 和 psutil。升级前先从托盘退出旧版，再解压新版。移动文件夹后请重新注册浏览器绑定和快捷方式。
+
 1. **直接运行**：双击目录中的 `启动 LocalQuota.vbs`（无黑框启动）。
 2. **安装快捷方式与开机自启**：双击 `安装.bat`，自动检测 Python / PyQt5 环境、创建桌面和开始菜单快捷方式、可选开启开机登录自启并启动小组件。
 3. **右键小组件**：可进行立即刷新、窗口置顶、移到右上角、开关托盘图标、开关开机自启、调整同步频率、添加/管理 Gemini 账号、查看同步诊断或导入手动快照。
@@ -23,12 +25,13 @@
 1. 在 Chrome / Edge 打开 [Google Gemini 用量页](https://gemini.google.com/usage)，确认右上角头像邮箱与网址中的账号序号（无 `/u/N/` 且无 `authuser` 时为 `0`，`/u/1/` 或 `authuser=1` 为 `1`）。
 2. 右键小组件 → **添加或更新 Gemini 账号…**，选择浏览器、填写昵称、完整邮箱和账号序号，点击 **绑定并显示扩展**。
 3. 在浏览器打开扩展管理页（`chrome://extensions` 或 `edge://extensions`），开启 **开发者模式**，点击 **加载已解压的扩展程序**，选择本目录下的 `extension` 文件夹。
-4. 点击浏览器工具栏中的 **LocalQuota · Gemini 用量** 图标，显示 `✓` 后即可同步。
+4. 点桌面小组件右上角 **↻**。卡片显示「网页同步」及时间后，可与官网的已使用百分比核对。
 
 ## 本地开发与测试
 
 ```powershell
-& "D:\Anaconda3\python.exe" -m unittest discover -s tests -v
+python -m pip install PyQt5 psutil
+python -m unittest discover -s tests -v
 ```
 
 ## 目录结构

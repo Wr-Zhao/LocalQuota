@@ -13,7 +13,10 @@ echo.
 set "PY_EXE="
 set "PYW_EXE="
 
-if exist "D:\Anaconda3\python.exe" (
+if exist "%ROOT%\runtime\python.exe" (
+    set "PY_EXE=%ROOT%\runtime\python.exe"
+    set "PYW_EXE=%ROOT%\runtime\pythonw.exe"
+) else if exist "D:\Anaconda3\python.exe" (
     set "PY_EXE=D:\Anaconda3\python.exe"
     set "PYW_EXE=D:\Anaconda3\pythonw.exe"
 ) else (

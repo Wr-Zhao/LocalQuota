@@ -5,7 +5,9 @@ baseDir = fso.GetParentFolderName(WScript.ScriptFullName)
 entryScript = baseDir & "\run.pyw"
 
 pythonw = ""
-If fso.FileExists("D:\Anaconda3\pythonw.exe") Then
+If fso.FileExists(baseDir & "\runtime\pythonw.exe") Then
+    pythonw = baseDir & "\runtime\pythonw.exe"
+ElseIf fso.FileExists("D:\Anaconda3\pythonw.exe") Then
     pythonw = "D:\Anaconda3\pythonw.exe"
 Else
     On Error Resume Next
