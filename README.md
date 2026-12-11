@@ -1,8 +1,12 @@
 # LocalQuota
 
+> **原作与许可** · LocalQuota 基于 Kai 的 [agent-widget](https://github.com/eros69991-beep/agent-widget) 二次开发，沿用 [MIT 许可证](LICENSE)。感谢 Kai 提供桌面额度圆环和本地用量采集的基础实现。[查看所基于的版本](https://github.com/eros69991-beep/agent-widget/tree/72f134fbb6a655f0830af4b9ee2d1a15aa52fe61)。
+
+在原作基础上，LocalQuota 增加了独立 Gemini 账号管理、Chrome 后台同步和桌面刷新按钮。
+
 **把 AI 剩余额度放在 Mac 桌面上。** 同时查看 Codex、Antigravity 中的 Gemini，以及一个或多个独立 Gemini 账号。每个圆环显示剩余百分比、距离重置的时间和数据来源。
 
-[下载最新源码与安装器](https://github.com/Wr-Zhao/LocalQuota/archive/refs/heads/main.zip) · [配置多个 Gemini 账号](#gemini-多账号) · [故障排查](#故障排查) · [反馈问题](https://github.com/Wr-Zhao/LocalQuota/issues)
+[下载最新源码与安装器](https://github.com/rayne-zz/LocalQuota/archive/refs/heads/main.zip) · [配置多个 Gemini 账号](#gemini-多账号) · [故障排查](#故障排查) · [反馈问题](https://github.com/rayne-zz/LocalQuota/issues)
 
 ![LocalQuota 在 Mac 上并排显示 Codex、Antigravity 和两个独立 Gemini 账号](docs/preview.png)
 
@@ -90,7 +94,3 @@ node test_extension.js           # 仅测试需要 Node.js
 ```
 
 反馈问题时请说明 macOS 版本、应用版本、出错的数据源和错误提示。欢迎提交不含个人数据的复现步骤。
-
-## 致谢与许可
-
-基于 [Kai 的 agent-widget](https://github.com/eros69991-beep/agent-widget/tree/72f134fbb6a655f0830af4b9ee2d1a15aa52fe61) 改编，保留原项目 [MIT 许可](LICENSE)。
