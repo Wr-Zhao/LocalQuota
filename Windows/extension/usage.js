@@ -1,7 +1,9 @@
 // Only read the signed-in account label and the two quota periods.
 function extractUsage(doc,diagnostics={}) {
   const accounts = new Set(Array.from(doc.querySelectorAll('a[aria-label], button[aria-label], [role="button"][aria-label]'))
-    .map(a => a.getAttribute('aria-label').match(/^(?:Google 账号|Google 帐号|Google Account)[^@]*?([\w.+-]+@[\w.-]+\.[a-z]+)\s*\)?(?:\s+(?:Pro|Plus|Ultra))?\s*$/i)?.[1]?.toLowerCase())
+    .map(a => a.getAttribute('aria-label')
+      .replace(/\s*[,，]\s*Google One\s*(?:会员|會員|member)\s*$/i, '')
+      .match(/^(?:Google 账号|Google 帐号|Google Account)[^@]*?([\w.+-]+@[\w.-]+\.[a-z]+)\s*\)?(?:\s+(?:Pro|Plus|Ultra))?\s*$/i)?.[1]?.toLowerCase())
     .filter(Boolean));
   diagnostics.code=accounts.size ? 'account' : 'email_miss';
   if (accounts.size !== 1) return null;

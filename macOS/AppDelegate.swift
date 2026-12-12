@@ -31,7 +31,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     win.backgroundColor = .clear
     win.hasShadow = true
     win.level = .normal
-    win.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+    // Move with the owning desktop during Spaces transitions, like a normal window.
+    win.collectionBehavior = [.managed, .ignoresCycle, .fullScreenNone]
     if !win.setFrameUsingName("LocalQuotaCompact", force: false)
       || !NSScreen.screens.contains(where: { $0.visibleFrame.contains(win.frame) })
     {

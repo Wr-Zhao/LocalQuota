@@ -43,9 +43,9 @@ jobs:
                   if not (info.external_attr >> 16) & 0o100 or b'\r\n' in archive.read(info):
                       raise SystemExit('Invalid executable: ' + name)
           PYTHON
-      - name: Publish v1.4.8
+      - name: Publish v1.4.9
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release create v1.4.8 LocalQuota-Windows-x64.zip LocalQuota-macOS.zip --target "$GITHUB_SHA" --title 'LocalQuota 1.4.8 · Mac 安装包修复与浏览器扩展入口' --notes '修复 Mac 安装脚本的换行符，新增指向内置扩展的 LocalQuota - Chrome extension 快捷入口。单击小组件将它移到前面，点击其他窗口即可覆盖它。需要持续置顶时请右键选择「窗口置顶」。刷新箭头只转一圈，账号同步继续在后台运行。扩展兼容带 Pro、Plus、Ultra 后缀的账号标签。升级后请重新加载 LocalQuota 扩展。Windows 10/11 x64：下载 LocalQuota-Windows-x64.zip，完整解压，双击「启动 LocalQuota.vbs」。内含 Python、PyQt5 与浏览器扩展。macOS 14+：下载 LocalQuota-macOS.zip，解压后双击「安装.command」。'
+          gh release create v1.4.9 LocalQuota-Windows-x64.zip LocalQuota-macOS.zip --target "$GITHUB_SHA" --title 'LocalQuota 1.4.9 · Gemini 账号识别与 Mac 桌面切换' --notes '修复 Google One 会员标签导致的 Gemini 网页账号识别失败。仍按绑定邮箱核对账号，遇到多个账号标识时拒绝写入。Mac 小组件随所在桌面切换，保留单击前移和右键置顶。升级后请在扩展管理页重新加载 LocalQuota。Windows 10/11 x64：下载 LocalQuota-Windows-x64.zip，完整解压，双击「启动 LocalQuota.vbs」。内含 Python、PyQt5 与浏览器扩展。macOS 14+：下载 LocalQuota-macOS.zip，解压后双击「安装.command」。'

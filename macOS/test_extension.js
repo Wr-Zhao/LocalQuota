@@ -3,6 +3,13 @@ const read=require('./extension/usage.js');
 const list={innerText:'当前用量\ninfo\n已使用 23%\n重置时间：21:00\n每周限额\n重置时间：12月16日20:00\n已使用 52%'};
 const user=email=>({getAttribute:()=>'Google 账号： Test Name  \n('+email+')'});
 const doc={querySelector:()=>list,querySelectorAll:()=>[user('a@example.org')]};
+for (const suffix of [', Google One 会员','，Google One 會員',', Google One member']) {
+  const one={getAttribute:()=>'Google 账号： Test Name  \n(a@example.org)'+suffix};
+  assert.equal(read({...doc,querySelectorAll:()=>[one]}).email,'a@example.org');
+  assert.equal(read({...doc,querySelectorAll:()=>[one,user('b@example.org')]}),null);
+}
+const ambiguous={getAttribute:()=>'Google 账号： Test (a@example.org), b@example.org, Google One 会员'};
+assert.equal(read({...doc,querySelectorAll:()=>[ambiguous]}),null);
 const premium={getAttribute:()=>'Google 账号：Test (a@example.org) Pro'};
 assert.equal(read({...doc,querySelectorAll:()=>[premium]}).email,'a@example.org');
 assert.equal(read({...doc,querySelectorAll:()=>[premium,user('b@example.org')]}),null);
