@@ -230,6 +230,8 @@ def bind(email: str, slot: int, label: str, name: str | None = None) -> None:
         raise ValueError("请填写完整的 Google 邮箱")
     if not 0 <= slot <= 99:
         raise ValueError("账号序号应为 0 到 99")
+    if re.search(r"[^@\s]+@[^@\s]+", label):
+        raise ValueError("昵称会显示在桌面，请使用不含邮箱的昵称")
     if not label or not label.isprintable() or len(label) > 16:
         raise ValueError("昵称需为 1 到 16 个可见字符")
     key = hashlib.sha256(email.encode()).hexdigest()
@@ -257,6 +259,9 @@ def change(op: str, key: str) -> None:
         rows.remove(item)
         cache(key).unlink(missing_ok=True)
     issue(key).unlink(missing_ok=True)
+    request = refresh_request()
+    if not rows or (request and request.get("account") == key):
+        (BASE / "refresh.request").unlink(missing_ok=True)
     if rows:
         persist(rows, browser())
     else:
@@ -265,6 +270,8 @@ def change(op: str, key: str) -> None:
 
 
 def disconnect_all() -> None:
+    for name in ("refresh.request", "refresh.ack"):
+        (BASE / name).unlink(missing_ok=True)
     for item in accounts():
         cache(item["account"]).unlink(missing_ok=True)
         issue(item["account"]).unlink(missing_ok=True)

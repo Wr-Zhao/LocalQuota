@@ -259,12 +259,16 @@ class LocalQuotaController(QObject):
             now=self.now,
             requested=self.requested,
             notice=self.notice,
-            statuses={r.account: ("正在同步…" if self.requested and self._manual_web and self._target in (None, r.account)
-                and max(r.issue_at, r.pair.at if r.pair else 0) < self._manual_start else
-                self._web_status[r.account][0] if r.account in self._web_status and
-                max(r.issue_at, r.pair.at if r.pair else 0) < self._web_status[r.account][1] else None)
-                for r in self.accounts},
+            statuses={row.account: self._account_status(row) for row in self.accounts},
         )
+
+    def _account_status(self, row: WebAccount) -> str | None:
+        updated = max(row.issue_at, row.pair.at if row.pair else 0)
+        if self.requested and self._manual_web and self._target in (None, row.account):
+            if updated < self._manual_start:
+                return "正在同步…"
+        message, since = self._web_status.get(row.account, (None, 0))
+        return message if updated < since else None
 
     def _update_tray(self) -> None:
         if not self.show_tray:
@@ -392,17 +396,18 @@ class LocalQuotaController(QObject):
         if self.requested and time.time() - self._manual_start < 3:
             return
         self._target = account
-        self._web_status.clear()
+        targets = [row for row in self.active_accounts if account in (None, row.account)]
+        for row in targets:
+            self._web_status.pop(row.account, None)
         self.requested = True
         self._manual_start = time.time()
         self._manual_step = 1
-        self._manual_web = bool(self.active_accounts)
+        self._manual_web = bool(targets)
 
         self.notice = "正在刷新…"
         if self._manual_web:
-            targets = [row for row in self.active_accounts if account in (None, row.account)]
             try:
-                browser = bridge_win.browser()
+                browser = gemini_store.get_browser_name()
                 wake = not bridge_win.is_watch_connected()
                 self._waking = wake
                 exe = self._browser_executable(browser) if wake else None
@@ -442,8 +447,8 @@ class LocalQuotaController(QObject):
             self.accounts = gemini_store.load_accounts()
         active = [r for r in self.active_accounts if self._target in (None, r.account)]
         count = len(active)
-        fresh = sum(1 for a in active if (a.pair.at if a.pair else 0.0) >= start)
-        failed = [a for a in active if a.issue_at >= start]
+        pending = [row for row in active if row.issue_at < start and (not row.pair or row.pair.at < start)]
+        failed = [row for row in active if row.issue_at >= start and (not row.pair or row.issue_at >= row.pair.at)]
         ack_path = gemini_store.store_dir() / "refresh.ack"
         try:
             ack = start if json.loads(ack_path.read_bytes()).get("id") == self._request_id else 0
@@ -452,7 +457,7 @@ class LocalQuotaController(QObject):
 
         if (
             web
-            and (fresh + len(failed)) < count
+            and pending
             and (step < (20 if getattr(self, "_waking", False) else 3) or (ack >= start - 0.1 and step < min(360, 85 * max(1, count))))
         ):
             self._manual_step += 1
@@ -463,15 +468,16 @@ class LocalQuotaController(QObject):
         self.now = time.time()
         if not web or count == 0:
             self.notice = "已检查本机记录"
-        elif fresh == count:
+        elif not pending and not failed:
             self.notice = "已同步"
         elif ack < start - 0.1:
             self.notice = "扩展未连接 · 右键查看"
         else:
             self.notice = (failed[0].issue if failed and failed[0].issue else None) or "部分账号未更新"
-        for row in active:
-            if (not row.pair or row.pair.at < start) and row.issue_at < start:
-                self._web_status[row.account] = (self.notice, start)
+        if web:
+            for row in pending:
+                message = "扩展未连接 · 右键查看" if not ack else "网页同步超时"
+                self._web_status[row.account] = (message, start)
         self.requested = False
         self._render()
         self._update_tray()

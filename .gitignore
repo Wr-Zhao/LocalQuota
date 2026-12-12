@@ -10,3 +10,11 @@ __pycache__/
 !extension/manifest.json
 build/
 !docs/preview.png
+
+!docs/windows-preview.png
+Windows/native-host.cmd
+Windows/runtime/
+Windows/refresh.request
+Windows/refresh.ack
+Windows/usage-*.issue
+Windows/*.lock

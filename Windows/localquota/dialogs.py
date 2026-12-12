@@ -200,15 +200,15 @@ class DiagnoseDialog(QDialog):
         layout.addWidget(title_lbl)
 
         lines: list[str] = []
-        for row in rows:
+        for index, row in enumerate(rows, 1):
             st = row.issue or ("已收到网页数据" if (row.pair and row.pair.source == "web") else "等待同步")
-            lines.append(f"• {row.label} (u/{row.slot}) · {st}")
+            lines.append(f"• 账号 {index} (u/{row.slot}) · {st}")
         if lines:
             lines.append("")
         lines.append("在同一浏览器用户配置中登录所选账号，至少保留一个普通窗口（可最小化）。若登录顺序改变，请核对用量页的账号序号。")
-        lines.append("首次连接请在浏览器扩展管理页开启「开发者模式」，点击「加载已解压的扩展程序」，选择下方 extension 文件夹。更新后请重新加载扩展并点击扩展图标同步。")
+        lines.append("首次连接请在浏览器扩展管理页开启「开发者模式」，点击「加载已解压的扩展程序」，选择下方 extension 文件夹。更新后请重新加载扩展，再点桌面右上角的刷新按钮。")
         lines.append("")
-        lines.append(f"扩展路径：{extension_dir()}")
+        lines.append("点击下方按钮可在资源管理器中定位扩展文件夹。")
 
         info = QLabel("\n".join(lines))
         info.setObjectName("hint")

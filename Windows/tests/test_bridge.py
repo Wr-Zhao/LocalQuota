@@ -38,7 +38,8 @@ class BridgeTests(unittest.TestCase):
             "unregister_registry",
             side_effect=lambda name: self.registry.pop(b.BROWSER_REG_PATHS[name], None),
         )
-        for p in (p_base, p_reg, p_unreg):
+        project = patch.object(b, "app_root", return_value=self.base.parent)
+        for p in (p_base, p_reg, p_unreg, project):
             p.start()
             self.addCleanup(p.stop)
 
@@ -66,6 +67,15 @@ class BridgeTests(unittest.TestCase):
         )
         self.assertEqual(expected_origin, b.ORIGIN)
         self.assertNotIn("@", (b.BASE / b.CONFIG).read_text(encoding="utf-8"))
+
+    def test_private_binding_and_removal(self) -> None:
+        with self.assertRaises(ValueError):
+            b.bind("one@example.org", 0, "one@example.org")
+        request = self.base / "refresh.request"
+        b.save(request, {"id": "a" * 36, "account": self.keys[0]})
+        b.change("--remove", self.keys[0])
+        self.assertFalse(request.exists())
+        self.assertEqual(b.accounts()[0]["account"], self.keys[1])
 
     def test_match_and_mismatch_protection(self) -> None:
         for i in (0, 1):
