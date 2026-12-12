@@ -196,11 +196,8 @@ class LocalQuotaController(QObject):
         return [a for a in self.accounts if a.enabled]
 
     def _bring_forward(self) -> None:
-        if self.top:
-            self.win.raise_()
-        else:
-            self.top = True
-            self._apply_window_flags()
+        self.win.raise_()
+        self.win.activateWindow()
 
     def _apply_window_flags(self, initial: bool = False) -> None:
         pos = self.win.pos()
@@ -536,7 +533,7 @@ class LocalQuotaController(QObject):
         act_refresh = menu.addAction("立即刷新")
         act_refresh.triggered.connect(self.manual_refresh)
 
-        act_pin = menu.addAction("放回桌面" if self.top else "窗口置顶")
+        act_pin = menu.addAction("取消置顶" if self.top else "窗口置顶")
         act_pin.triggered.connect(self._toggle_pin)
 
         act_place = menu.addAction("移到右上角")

@@ -2,6 +2,10 @@ import AppKit
 import Combine
 import SwiftUI
 
+final class WidgetWindow: NSWindow {
+  override var canBecomeKey: Bool { true }
+}
+
 final class WidgetHost: NSHostingView<Widget> {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
@@ -15,19 +19,18 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   #if DEBUG
     var snapshots = 0
   #endif
-  let desktop = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
   func applicationDidFinishLaunching(_ note: Notification) {
     host = WidgetHost(rootView: Widget(model: model))
     let size = NSSize(width: model.width, height: 146)
     host.frame = NSRect(origin: .zero, size: size)
-    win = NSWindow(
+    win = WidgetWindow(
       contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
     win.contentView = host
     win.isMovableByWindowBackground = true
     win.isOpaque = false
     win.backgroundColor = .clear
     win.hasShadow = true
-    win.level = desktop
+    win.level = .normal
     win.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
     if !win.setFrameUsingName("LocalQuotaCompact", force: false)
       || !NSScreen.screens.contains(where: { $0.visibleFrame.contains(win.frame) })
@@ -86,7 +89,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       m.addItem(it)
     }
     item("立即刷新", #selector(manual))
-    item(model.top ? "放回桌面" : "窗口置顶", #selector(pin))
+    item(model.top ? "取消置顶" : "窗口置顶", #selector(pin))
     item("移到右上角", #selector(place))
     m.addItem(.separator())
     item("在菜单栏显示 Codex 额度", #selector(toggleMenu))
@@ -261,13 +264,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc func refresh() { model.refresh() }
   private func bringForward() {
-    if !model.top { model.top = true }
-    win.level = .floating
-    win.orderFrontRegardless()
+    NSApp.activate()
+    win.makeKeyAndOrderFront(nil)
   }
   @objc func pin() {
     model.top.toggle()
-    win.level = model.top ? .floating : desktop
+    win.level = model.top ? .floating : .normal
     win.orderFrontRegardless()
   }
   func launch(_ id: String, fallback: String? = nil) {

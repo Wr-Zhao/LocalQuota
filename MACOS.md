@@ -53,7 +53,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
    xcode-select --install
    ```
 3. **运行本机安装器**　打开解压目录，核对并双击 **`安装.command`**。脚本会在本机编译并安装到 `~/Applications/LocalQuota.app`，安装结束时输入 `y` 可开启登录自启，直接回车保持原设置。
-4. **启动使用**　在 `~/Applications` 中打开，或按 `⌘ 空格` 搜索 `LocalQuota`。单击置顶，拖动背景移动位置。点击右上角 `↻` 后箭头转一圈，网页同步会在后台继续。**右键小组件**可放回桌面、切换菜单栏显示、设置登录自启、管理账号或退出。
+4. **启动使用**　在 `~/Applications` 中打开，或按 `⌘ 空格` 搜索 `LocalQuota`。单击小组件可将它移到前面，点击其他窗口即可覆盖它。拖动背景可移动位置。点击右上角 `↻` 后箭头转一圈，网页同步会在后台继续。**右键小组件**可设置持续置顶、切换菜单栏显示、设置登录自启、管理账号或退出。
 
 <details>
 <summary>展开查看 签名说明、终端安装与版本升级方法</summary>

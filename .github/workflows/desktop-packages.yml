@@ -28,9 +28,9 @@ jobs:
       - name: Archive macOS with executable modes
         shell: bash
         run: git archive --prefix=LocalQuota-macOS/ -o LocalQuota-macOS.zip HEAD -- . ':!Windows' ':!.github' ':!README.md'
-      - name: Publish v1.4.5
+      - name: Publish v1.4.6
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release create v1.4.5 LocalQuota-Windows-x64.zip LocalQuota-macOS.zip --target "$GITHUB_SHA" --title 'LocalQuota 1.4.5 · 点击置顶与刷新优化' --notes '两版均支持左键单击置顶，右键选择「放回桌面」。刷新箭头只转一圈，账号同步继续在后台运行。扩展兼容带 Pro、Plus、Ultra 后缀的账号标签。升级后请重新加载 LocalQuota 扩展。Windows 10/11 x64：下载 LocalQuota-Windows-x64.zip，完整解压，双击「启动 LocalQuota.vbs」。内含 Python、PyQt5 与浏览器扩展。macOS 14+：下载 LocalQuota-macOS.zip，解压后双击「安装.command」。'
+          gh release create v1.4.6 LocalQuota-Windows-x64.zip LocalQuota-macOS.zip --target "$GITHUB_SHA" --title 'LocalQuota 1.4.6 · 小组件随点击切换前后顺序' --notes '单击小组件将它移到前面，点击其他窗口即可覆盖它。需要持续置顶时请右键选择「窗口置顶」。刷新箭头只转一圈，账号同步继续在后台运行。扩展兼容带 Pro、Plus、Ultra 后缀的账号标签。升级后请重新加载 LocalQuota 扩展。Windows 10/11 x64：下载 LocalQuota-Windows-x64.zip，完整解压，双击「启动 LocalQuota.vbs」。内含 Python、PyQt5 与浏览器扩展。macOS 14+：下载 LocalQuota-macOS.zip，解压后双击「安装.command」。'
