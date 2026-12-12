@@ -1,5 +1,7 @@
 # LocalQuota for macOS
 
+[项目首页](https://github.com/rayne-zz/LocalQuota) · [下载最新版](https://github.com/rayne-zz/LocalQuota/releases/latest) · [Windows 使用指南](https://github.com/rayne-zz/LocalQuota/blob/main/Windows/README.md)
+
 > **原作与致谢** · LocalQuota 基于 Kai 的 [agent-widget](https://github.com/eros69991-beep/agent-widget)（[所基于版本](https://github.com/eros69991-beep/agent-widget/tree/72f134fbb6a655f0830af4b9ee2d1a15aa52fe61)）二次开发，沿用 [MIT 许可证](LICENSE)。感谢 Kai 提供桌面额度圆环和本地用量采集的基础实现。
 >
 > 在原作基础上，LocalQuota 增加了独立 Gemini 多账号管理、浏览器后台同步与诊断、自定义刷新频率、手动刷新按钮、可选菜单栏入口及原子升级安装器。
@@ -45,13 +47,13 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 
 已在 Apple Silicon 的 macOS 26 上运行。GitHub Actions 在 macOS 15 上编译并运行自动化测试，不验证桌面交互。macOS 14 和 Intel Mac 尚未实机验证。
 
-1. **下载源码包**　下载并解压 [main.zip](https://github.com/rayne-zz/LocalQuota/archive/refs/heads/main.zip)，或到 [Releases 页面](https://github.com/rayne-zz/LocalQuota/releases) 下载指定版本的 Source code (zip)（也可直接 `git clone https://github.com/rayne-zz/LocalQuota.git`）。
+1. **下载源码包**　下载并解压 [LocalQuota-macOS.zip](https://github.com/rayne-zz/LocalQuota/releases/latest/download/LocalQuota-macOS.zip)，或到 [Releases 页面](https://github.com/rayne-zz/LocalQuota/releases) 下载指定版本的 Source code (zip)（也可直接 `git clone https://github.com/rayne-zz/LocalQuota.git`）。
 2. **准备编译工具**（已安装可跳过）　打开终端执行以下命令。
    ```sh
    xcode-select --install
    ```
 3. **运行本机安装器**　打开解压目录，核对并双击 **`安装.command`**。脚本会在本机编译并安装到 `~/Applications/LocalQuota.app`，安装结束时输入 `y` 可开启登录自启，直接回车保持原设置。
-4. **启动使用**　在 `~/Applications` 中打开，或按 `⌘ 空格` 搜索 `LocalQuota`。点击右上角 `↻` 手动刷新，拖动背景移动位置，**右键小组件**可置顶、切换菜单栏显示、设置登录自启、管理账号或退出。
+4. **启动使用**　在 `~/Applications` 中打开，或按 `⌘ 空格` 搜索 `LocalQuota`。单击置顶，拖动背景移动位置。点击右上角 `↻` 后箭头转一圈，网页同步会在后台继续。**右键小组件**可放回桌面、切换菜单栏显示、设置登录自启、管理账号或退出。
 
 <details>
 <summary>展开查看 签名说明、终端安装与版本升级方法</summary>

@@ -1,20 +1,22 @@
 # LocalQuota for Windows
 
-> 致谢：本项目移植自 [rayne-zz/LocalQuota](https://github.com/rayne-zz/LocalQuota)（原版基于 Kai 的 `agent-widget` 二次开发），沿用 **MIT 许可证**。
+[项目首页](https://github.com/rayne-zz/LocalQuota) · [下载最新版](https://github.com/rayne-zz/LocalQuota/releases/latest) · [macOS 使用指南](https://github.com/rayne-zz/LocalQuota/blob/main/MACOS.md)
+
+> Windows 和 macOS 两版均由 [@rayne-zz](https://github.com/rayne-zz) 开发与维护，基于 Kai 的 [agent-widget](https://github.com/eros69991-beep/agent-widget) 二次开发，沿用 MIT 许可证。
 
 把 **Codex**、**Antigravity（Gemini）** 与 **独立 Gemini 网页多账号** 的剩余额度与重置倒计时放在 Windows 桌面上。
 
 ## 主要特性
 
 - **多源同屏**：同时展示 Codex、Antigravity 中的 Gemini，以及一个或多个独立 Gemini 网页账号的剩余百分比与重置倒计时（剩余 ≤ 20% 时圆环变红）。
-- **轻量桌面小组件**：无边框圆角深色卡片，不占任务栏，支持鼠标左键拖动、窗口置顶/放回桌面、右上角一键刷新（`↻`）、超 2 个独立账号时鼠标滚轮横向滚动。
+- **轻量桌面小组件**：无边框圆角深色卡片，不占任务栏，支持鼠标左键拖动、单击置顶、右键放回桌面、右上角一键刷新（`↻`）、超 2 个独立账号时鼠标滚轮横向滚动。
 - **系统托盘摘要**：默认开启系统托盘图标（右键可开关），悬停显示 Codex 与 Antigravity 剩余额度，右键托盘可查看所有数据源的摘要与完整菜单，左键唤起小组件。
 - **独立 Gemini 多账号浏览器同步**：自带 Chromium MV3 扩展（`extension/`），支持 Chrome / Edge / Brave / Chromium 等浏览器，通过 Windows 注册表（`HKCU\...\NativeMessagingHosts`）自动注册本机连接器。
 - **纯本地存储**：所有账号绑定、额度缓存与设置均保存在 `%LOCALAPPDATA%\LocalQuota`，无云端收集，扩展不申请 Cookie 或历史记录权限。
 
 ## 快速开始
 
-[下载 Windows x64 便携包](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.4/LocalQuota-Windows-x64.zip)，完整解压到当前用户可写的固定目录。包内含 Python、PyQt5 和 psutil。升级前先从托盘退出旧版，再解压新版。移动文件夹后请重新注册浏览器绑定和快捷方式。
+[下载 Windows x64 便携包](https://github.com/rayne-zz/LocalQuota/releases/latest/download/LocalQuota-Windows-x64.zip)，完整解压到当前用户可写的固定目录。包内含 Python、PyQt5 和 psutil。升级前先从托盘退出旧版，再解压新版。移动文件夹后请重新注册浏览器绑定和快捷方式。
 
 1. **直接运行**：双击目录中的 `启动 LocalQuota.vbs`（无黑框启动）。
 2. **安装快捷方式与开机自启**：双击 `安装.bat`，自动检测 Python / PyQt5 环境、创建桌面和开始菜单快捷方式、可选开启开机登录自启并启动小组件。

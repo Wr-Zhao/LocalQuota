@@ -39,9 +39,11 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     win.orderFrontRegardless()
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
       [weak self] event in
-      guard let self, event.window === self.win,
-        event.type == .rightMouseDown || event.modifierFlags.contains(.control)
-      else { return event }
+      guard let self, event.window === self.win else { return event }
+      if event.type == .leftMouseDown && !event.modifierFlags.contains(.control) {
+        self.bringForward()
+        return event
+      }
       NSMenu.popUpContextMenu(self.menu(), with: event, for: self.host)
       return nil
     }
@@ -258,6 +260,11 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if let account = sender.representedObject as? String { model.manualRefresh(account: account) }
   }
   @objc func refresh() { model.refresh() }
+  private func bringForward() {
+    if !model.top { model.top = true }
+    win.level = .floating
+    win.orderFrontRegardless()
+  }
   @objc func pin() {
     model.top.toggle()
     win.level = model.top ? .floating : desktop
@@ -461,8 +468,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc func stop() { NSApp.terminate(nil) }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    place()
-    win.orderFrontRegardless()
+    bringForward()
     refresh()
     return true
   }

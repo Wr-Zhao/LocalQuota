@@ -26,6 +26,17 @@ class UIRenderTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = QApplication.instance() or QApplication(sys.argv)
 
+    def test_refresh_animation_ends_while_sync_is_pending(self) -> None:
+        win = LocalQuotaWindow()
+        button = win._refresh_btn
+        button.set_spinning(True)
+        for _ in range(36):
+            button._tick()
+        button.set_spinning(True)
+        self.assertFalse(button._timer.isActive())
+        self.assertEqual(button._angle, 0)
+        win.close()
+
     def test_render_four_columns_preview(self) -> None:
         now = time.time()
         win = LocalQuotaWindow()

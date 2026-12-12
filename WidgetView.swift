@@ -147,39 +147,14 @@ private struct RefreshButtonStyle: ButtonStyle {
 }
 
 private struct RefreshGlyph: View {
-  let spinning: Bool
+  let turns: Int
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var started: Date?
-  @State private var stopped: Date?
-  private let stopDuration = 0.45
-  private let speed = 360.0 / 0.85
-
-  private func angle(_ date: Date) -> Double {
-    guard let started else { return 0 }
-    guard let stopped else { return max(0, date.timeIntervalSince(started)) * speed }
-    let last = stopped.timeIntervalSince(started) * speed
-    let end = ceil(last / 360) * 360
-    let fraction = min(1, max(0, date.timeIntervalSince(stopped) / stopDuration))
-    return last + (end - last) * (1 - pow(1 - fraction, 3))
-  }
 
   var body: some View {
-    TimelineView(.animation(paused: started == nil || reduceMotion)) { timeline in
-      Image(systemName: "arrow.clockwise")
-        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
-        .rotationEffect(.degrees(reduceMotion ? 0 : angle(timeline.date)))
-    }.onChange(of: spinning, initial: true) { _, active in
-      if active {
-        stopped = nil
-        started = Date()
-      } else if started != nil {
-        let end = Date()
-        stopped = end
-        DispatchQueue.main.asyncAfter(deadline: .now() + stopDuration) {
-          if stopped == end { started = nil }
-        }
-      }
-    }
+    Image(systemName: "arrow.clockwise")
+      .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
+      .rotationEffect(.degrees(reduceMotion ? 0 : Double(turns) * 360))
+      .animation(.easeOut(duration: 0.7), value: turns)
   }
 }
 
@@ -190,8 +165,7 @@ struct Widget: View {
     account: String? = nil, rightmost: Bool = true) -> some View {
     let key = account ?? ""
     let retry: (() -> Void)? = account.map { id in { model.manualRefresh(account: id) } }
-    return
-    GroupPanel(
+    return GroupPanel(
       name: title, symbol: "sparkles", color: Color(red: 0.76, green: 0.65, blue: 1), pair: pair,
       now: model.now, offline: false, loading: false, issue: issue,
       syncing: model.webPending.contains(key), synced: model.webSucceeded.contains(key),
@@ -244,7 +218,7 @@ struct Widget: View {
       )
       .overlay(alignment: .topTrailing) {
         Button(action: { model.manualRefresh() }) {
-          RefreshGlyph(spinning: model.refreshing)
+          RefreshGlyph(turns: model.refreshTurns)
         }.buttonStyle(RefreshButtonStyle()).accessibilityLabel("立即刷新")
           .help("刷新本机额度和 Gemini 网页额度").padding(.trailing, 6).padding(.top, 6)
       }

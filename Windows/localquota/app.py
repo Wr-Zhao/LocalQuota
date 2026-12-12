@@ -146,6 +146,7 @@ class LocalQuotaController(QObject):
 
         # Desktop widget window
         self.win = LocalQuotaWindow()
+        self.win.bring_forward_requested.connect(self._bring_forward)
         self.win.refresh_requested.connect(self.manual_refresh)
         self.win.context_menu_requested.connect(self._show_context_menu)
         self.win.position_changed.connect(self._on_position_changed)
@@ -193,6 +194,13 @@ class LocalQuotaController(QObject):
     @property
     def active_accounts(self) -> list[WebAccount]:
         return [a for a in self.accounts if a.enabled]
+
+    def _bring_forward(self) -> None:
+        if self.top:
+            self.win.raise_()
+        else:
+            self.top = True
+            self._apply_window_flags()
 
     def _apply_window_flags(self, initial: bool = False) -> None:
         pos = self.win.pos()

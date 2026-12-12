@@ -50,7 +50,7 @@ final class Model: ObservableObject {
   @Published private(set) var webPending: Set<String> = []
   @Published private var webFailures: [String: WebFailure] = [:]
   @Published private(set) var webSucceeded: Set<String> = []
-  @Published private(set) var manualLocal = false
+  @Published private(set) var refreshTurns = 0
 
   private struct WebRefresh: Encodable {
     let id: String
@@ -77,9 +77,8 @@ final class Model: ObservableObject {
     webFailures[row.account]?.message ?? row.issue
   }
 
-  var refreshing: Bool { manualLocal || !webPending.isEmpty }
-
   func manualRefresh(account: String? = nil) {
+    refreshTurns += 1
     if account == nil { refresh(manual: true) }
     reloadWeb()
     let rows = active.filter { account == nil || $0.account == account }
@@ -250,7 +249,6 @@ final class Model: ObservableObject {
   private var generation = 0
   func refresh(manual: Bool = false) {
     guard let url = Bundle.main.url(forResource: "usage", withExtension: "py") else { return }
-    if manual { manualLocal = true }
     if busy {
       if manual { pendingRefresh = true }
       return
@@ -332,8 +330,6 @@ final class Model: ObservableObject {
     if pendingRefresh {
       pendingRefresh = false
       refresh()
-    } else {
-      manualLocal = false
     }
     updated?()
   }

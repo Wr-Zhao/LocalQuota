@@ -2,31 +2,24 @@
 
 # LocalQuota
 
-**在桌面查看 Codex 和 Gemini 还剩多少额度、多久重置**
+在桌面查看 **Codex、Antigravity 和多个 Gemini 账号** 的剩余额度与重置倒计时。
 
-同时显示 Codex、Antigravity 和多个 Gemini 网页账号。圆环越短，剩余额度越少。
+Windows 和 macOS 两版均由 [@rayne-zz](https://github.com/rayne-zz) 开发与维护。<br>
+基于 Kai 的 [agent-widget](https://github.com/eros69991-beep/agent-widget) 二次开发，沿用 [MIT 许可证](LICENSE)。
 
-[![Windows x64 便携包](https://img.shields.io/badge/Windows_10_·_11-下载便携包-1263CB?style=for-the-badge)](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.4/LocalQuota-Windows-x64.zip)
-[![macOS 14+ 源码安装包](https://img.shields.io/badge/macOS_14+-下载源码安装包-343942?style=for-the-badge)](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.4/LocalQuota-macOS.zip)
+[![Windows x64 便携包](https://img.shields.io/badge/Windows_10_·_11-下载便携包-1263CB?style=for-the-badge)](https://github.com/rayne-zz/LocalQuota/releases/latest/download/LocalQuota-Windows-x64.zip)
+[![macOS 14+ 源码安装包](https://img.shields.io/badge/macOS_14+-下载源码安装包-343942?style=for-the-badge)](https://github.com/rayne-zz/LocalQuota/releases/latest/download/LocalQuota-macOS.zip)
 
 [Windows 使用指南](Windows/README.md) · [macOS 使用指南](MACOS.md) · [更新记录](https://github.com/rayne-zz/LocalQuota/releases) · [反馈问题](https://github.com/rayne-zz/LocalQuota/issues)
 
-<img src="docs/windows-preview.png" width="675" alt="Windows 桌面小组件，分别显示 Codex、Antigravity 和两个 Gemini 账号的剩余额度与重置倒计时">
-
-**Windows** · 示例中的 Codex 还剩 82% 的 5 小时额度和 61% 的周额度。剩余 20% 及以下时，圆环变红。
-
-<img src="docs/preview.png" width="675" alt="macOS 桌面小组件，展示相同的四组示例数据">
-
-**macOS** · “学习”和“工作”是两个独立账号的自定义昵称。每个账号都有自己的重置时间。
-
 </div>
 
-## 开始使用
+| Windows 10 / 11 · x64 | macOS 14 及以上 |
+| :--- | :--- |
+| ![Windows 版桌面小组件](docs/windows-preview.png) | ![macOS 版桌面小组件](docs/preview.png) |
+| 完整解压便携包，双击 **启动 LocalQuota.vbs**。已包含 Python 和界面依赖。 | 安装 Apple 命令行工具，解压源码包，双击 **安装.command**。 |
 
-| 系统 | 下载后怎么打开 |
-| --- | --- |
-| [Windows 10 / 11 x64 便携包](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.4/LocalQuota-Windows-x64.zip) | 完整解压到固定文件夹，双击 **启动 LocalQuota.vbs**。已包含 Python 和界面依赖。 |
-| [macOS 14+ 源码安装包](https://github.com/rayne-zz/LocalQuota/releases/download/v1.4.4/LocalQuota-macOS.zip) | 安装 Apple 命令行工具后解压，双击 **安装.command**。[首次安装说明](MACOS.md#快速安装) |
+**左键单击**小组件可置顶，拖动背景可移动。想让其他窗口盖住它，右键选 **放回桌面**。点击 **↻** 后箭头转一圈，网页同步进度和结果请看各账号卡片。
 
 ## 让每张卡片显示读数
 
@@ -38,4 +31,4 @@
 
 账号配置和额度缓存保存在本机。网页同步会访问 [Google 官方用量页](https://gemini.google.com/usage)，扩展在本地计算邮箱摘要以匹配账号。截图反馈时请遮挡私人昵称。
 
-基于 Kai 的 [agent-widget](https://github.com/eros69991-beep/agent-widget) 开发。项目源代码沿用 [MIT 许可证](LICENSE)，便携包中的第三方组件适用各自许可证。
+Windows 便携包中的第三方组件适用各自许可证。

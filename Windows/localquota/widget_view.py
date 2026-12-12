@@ -399,6 +399,7 @@ class RefreshButton(QWidget):
         if self._spinning == spinning:
             return
         self._spinning = spinning
+        self._angle = 0.0
         if spinning:
             self._timer.start()
         else:
@@ -406,7 +407,10 @@ class RefreshButton(QWidget):
             self.update()
 
     def _tick(self) -> None:
-        self._angle = (self._angle + 8.5) % 360.0
+        self._angle += 10.0
+        if self._angle >= 360:
+            self._timer.stop()
+            self._angle = 0.0
         self.update()
 
     def enterEvent(self, _event) -> None:
@@ -507,6 +511,7 @@ class HorizontalWheelScrollArea(QScrollArea):
 class LocalQuotaWindow(QWidget):
     """Main frameless rounded desktop widget window."""
 
+    bring_forward_requested = pyqtSignal()
     refresh_requested = pyqtSignal()
     context_menu_requested = pyqtSignal(QPoint)
     position_changed = pyqtSignal(int, int)
@@ -537,6 +542,7 @@ class LocalQuotaWindow(QWidget):
 
         # Floating top-right refresh button
         self._refresh_btn = RefreshButton(self)
+        self._refresh_btn.clicked.connect(self.bring_forward_requested.emit)
         self._refresh_btn.clicked.connect(self.refresh_requested.emit)
 
         # Floating bottom-right toast pill
@@ -747,6 +753,7 @@ class LocalQuotaWindow(QWidget):
                     return True
             elif event.type() == QEvent.MouseButtonRelease and self._drag_offset is not None:
                 self._drag_offset = None
+                self.bring_forward_requested.emit()
                 self.position_changed.emit(self.x(), self.y())
                 return False
         return super().eventFilter(watched, event)
@@ -772,6 +779,7 @@ class LocalQuotaWindow(QWidget):
     def mouseReleaseEvent(self, event) -> None:
         if self._drag_offset is not None:
             self._drag_offset = None
+            self.bring_forward_requested.emit()
             self.position_changed.emit(self.x(), self.y())
             event.accept()
             return
