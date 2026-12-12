@@ -16,7 +16,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 
 [下载最新版源码和安装器](https://github.com/rayne-zz/LocalQuota/archive/refs/heads/main.zip) · [快速安装](#快速安装) · [配置 Gemini 多账号](#配置-gemini-多账号) · [故障排查](#故障排查) · [隐私与权限](#隐私与权限) · [版本发布](https://github.com/rayne-zz/LocalQuota/releases) · [反馈问题](https://github.com/rayne-zz/LocalQuota/issues)
 
-![LocalQuota 在 Mac 上并排显示 Codex、Antigravity 和两个独立 Gemini 账号](docs/preview.png)
+![LocalQuota 在 Mac 上并排显示 Codex、Antigravity 和两个独立 Gemini 账号](https://raw.githubusercontent.com/rayne-zz/LocalQuota/main/docs/preview.png)
 
 *上图为示例读数。「学习」「工作」是可自定义的账号昵称。圆环显示 **剩余百分比**，剩余不超过 20% 时会变红。*
 
@@ -52,7 +52,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
    ```sh
    xcode-select --install
    ```
-3. **运行本机安装器**　打开解压目录，核对并双击 **`安装.command`**。脚本会在本机编译并安装到 `~/Applications/LocalQuota.app`，安装结束时输入 `y` 可开启登录自启，直接回车保持原设置。
+3. **运行本机安装器**　打开解压目录（如果下载的是整个仓库，先进入 `macOS` 文件夹），核对并双击 **`安装.command`**。脚本会在本机编译并安装到 `~/Applications/LocalQuota.app`，安装结束时输入 `y` 可开启登录自启，直接回车保持原设置。
 4. **启动使用**　在 `~/Applications` 中打开，或按 `⌘ 空格` 搜索 `LocalQuota`。单击小组件可将它移到前面，点击其他窗口即可覆盖它。拖动背景可移动位置。点击右上角 `↻` 后箭头转一圈，网页同步会在后台继续。**右键小组件**可设置持续置顶、切换菜单栏显示、设置登录自启、管理账号或退出。
 
 <details>
@@ -154,7 +154,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 
 ### 开发与回归测试
 
-运行测试还需要 Node.js。在源码目录执行以下命令。
+运行测试还需要 Node.js。在 macOS 安装包根目录或仓库的 `macOS/` 目录执行以下命令。
 
 ```sh
 bash build.sh    # 编译并签名生成 build/LocalQuota.app

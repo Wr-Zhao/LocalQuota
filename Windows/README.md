@@ -1,6 +1,6 @@
 # LocalQuota for Windows
 
-[项目首页](https://github.com/rayne-zz/LocalQuota) · [下载最新版](https://github.com/rayne-zz/LocalQuota/releases/latest) · [macOS 使用指南](https://github.com/rayne-zz/LocalQuota/blob/main/MACOS.md)
+[项目首页](https://github.com/rayne-zz/LocalQuota) · [下载最新版](https://github.com/rayne-zz/LocalQuota/releases/latest) · [macOS 使用指南](https://github.com/rayne-zz/LocalQuota/blob/main/macOS/README.md)
 
 > Windows 和 macOS 两版均由 [@rayne-zz](https://github.com/rayne-zz) 开发与维护，基于 Kai 的 [agent-widget](https://github.com/eros69991-beep/agent-widget) 二次开发，沿用 MIT 许可证。
 

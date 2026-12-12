@@ -10,11 +10,11 @@ Windows 和 macOS 两版均由 [@rayne-zz](https://github.com/rayne-zz) 开发�
 [![Windows x64 便携包](https://img.shields.io/badge/Windows_10_·_11-下载便携包-1263CB?style=for-the-badge)](https://github.com/rayne-zz/LocalQuota/releases/latest/download/LocalQuota-Windows-x64.zip)
 [![macOS 14+ 源码安装包](https://img.shields.io/badge/macOS_14+-下载源码安装包-343942?style=for-the-badge)](https://github.com/rayne-zz/LocalQuota/releases/latest/download/LocalQuota-macOS.zip)
 
-[Windows 使用指南](Windows/README.md) · [macOS 使用指南](MACOS.md) · [更新记录](https://github.com/rayne-zz/LocalQuota/releases) · [反馈问题](https://github.com/rayne-zz/LocalQuota/issues)
+[Windows 使用指南](Windows/README.md) · [macOS 使用指南](macOS/README.md) · [更新记录](https://github.com/rayne-zz/LocalQuota/releases) · [反馈问题](https://github.com/rayne-zz/LocalQuota/issues)
 
 </div>
 
-| Windows 10 / 11 · x64 | macOS 14 及以上 |
+| [Windows 10 / 11 · x64](Windows/) | [macOS 14 及以上](macOS/) |
 | :--- | :--- |
 | ![Windows 版桌面小组件](docs/windows-preview.png) | ![macOS 版桌面小组件](docs/preview.png) |
 | 完整解压便携包，双击 **启动 LocalQuota.vbs**。已包含 Python 和界面依赖。 | 安装 Apple 命令行工具，解压源码包，双击 **安装.command**。 |

@@ -266,6 +266,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func bringForward() {
     NSApp.activate()
     win.makeKeyAndOrderFront(nil)
+    win.orderFrontRegardless()
   }
   @objc func pin() {
     model.top.toggle()
