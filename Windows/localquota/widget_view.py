@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import datetime as dt
 import math
-import winreg
+import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable
 
-from PyQt5.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
+try:
+    import winreg
+except ImportError:  # Offscreen render tests on non-Windows platforms
+    winreg = None
+
+from PyQt5.QtCore import QEvent, QFileInfo, QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import (
     QBrush,
     QColor,
@@ -23,6 +27,8 @@ from PyQt5.QtGui import (
     QPen,
 )
 from PyQt5.QtWidgets import (
+    QApplication,
+    QFileIconProvider,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -31,11 +37,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from localquota.models import Limit, Pair, WebAccount
+from localquota.models import Limit, Pair, WebAccount, card_titles, visible_cards
 
 COLOR_MINT = QColor(94, 232, 196)     # rgb(0.37, 0.91, 0.77)
 COLOR_SKY = QColor(115, 184, 255)     # rgb(0.45, 0.72, 1.00)
 COLOR_LAVENDER = QColor(194, 166, 255)  # rgb(0.76, 0.65, 1.00)
+COLOR_CLAUDE = QColor(255, 146, 96)
 COLOR_WARM = QColor(255, 186, 94)     # rgb(1.00, 0.73, 0.37)
 COLOR_LOW = QColor(255, 107, 102)     # rgb(1.00, 0.42, 0.40)
 
@@ -52,6 +59,8 @@ def _make_font(px: float, weight: int = QFont.Normal) -> QFont:
 @lru_cache(maxsize=1)
 def _codex_icon() -> QPixmap:
     """Load the logo from the current user's installed Codex package."""
+    if winreg is None:
+        return QPixmap()
     packages = r"Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"
     roots = []
     try:
@@ -78,27 +87,44 @@ def _codex_icon() -> QPixmap:
     return QPixmap()
 
 
-class GroupIconWidget(QWidget):
-    """Crisp vector icon for Codex, Antigravity, and Gemini panels."""
+@lru_cache(maxsize=4)
+def _installed_icon(kind: str) -> QPixmap:
+    if kind == "codex":
+        return _codex_icon()
+    if winreg is None or kind not in ("antigravity", "claude"):
+        return QPixmap()
+    app = "Antigravity" if kind == "antigravity" else "Claude"
+    for root, subdir in (("LOCALAPPDATA", "Programs/" + app),
+                         ("LOCALAPPDATA", app), ("ProgramFiles", app)):
+        if os.environ.get(root):
+            exe = Path(os.environ[root]) / subdir / (app + ".exe")
+            if exe.is_file():
+                return QFileIconProvider().icon(QFileInfo(str(exe))).pixmap(64, 64)
+    return QPixmap()
 
-    def __init__(self, kind: str, color: QColor, parent: QWidget | None = None) -> None:
+
+class GroupIconWidget(QWidget):
+    """Draw the same provider symbol on desktop and in the notification area."""
+
+    def __init__(self, kind: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._kind = kind
-        self._color = QColor(color)
         self.setFixedSize(18, 18)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        cx, cy = self.width() / 2.0, self.height() / 2.0
+        self.draw_icon(p, self._kind)
 
-        if self._kind == "codex":
-            icon = _codex_icon()
-            if not icon.isNull():
-                p.setRenderHint(QPainter.SmoothPixmapTransform)
-                p.drawPixmap(self.rect(), icon)
-                return
+    @staticmethod
+    def draw_icon(p: QPainter, kind: str) -> None:
+        icon = _installed_icon(kind)
+        if not icon.isNull():
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawPixmap(QRectF(1, 1, 16, 16), icon, QRectF(icon.rect()))
+            return
+        if kind == "codex":
             # Sleek rounded square badge with ">_" motif
             rect = QRectF(1.5, 1.5, 15.0, 15.0)
             grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
@@ -114,37 +140,39 @@ class GroupIconWidget(QWidget):
             p.drawLine(QPointF(8.0, 9.0), QPointF(5.2, 11.8))
             p.drawLine(QPointF(9.4, 11.8), QPointF(12.8, 11.8))
 
-        elif self._kind == "sparkle":
-            # 4-point Gemini/Antigravity star
+        elif kind == "antigravity":
+            gradient = QLinearGradient(1, 6, 17, 12)
+            for offset, color in ((0, "#61D5FF"), (0.35, "#81D679"), (0.55, "#FFD067"),
+                                  (0.75, "#FF6856"), (1, "#7486FF")):
+                gradient.setColorAt(offset, QColor(color))
+            path = QPainterPath(QPointF(2.2, 14.8))
+            path.cubicTo(5.5, 13.1, 5.7, 3.0, 9, 3.0)
+            path.cubicTo(12.3, 3.0, 12.5, 13.1, 15.8, 14.8)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QBrush(gradient), 3, Qt.SolidLine, Qt.RoundCap))
+            p.drawPath(path)
+        elif kind == "claude":
             p.setPen(Qt.NoPen)
-            p.setBrush(self._color)
-            p.drawPath(self._star_path(cx, cy, 6.4, 2.0))
-
-        else:  # "sparkles"
+            p.setBrush(QColor("#DA724E"))
+            p.drawRoundedRect(QRectF(1, 1, 16, 16), 4, 4)
+            p.setPen(QPen(Qt.white, 1.2, Qt.SolidLine, Qt.RoundCap))
+            for i in range(13):
+                a = math.tau * i / 13
+                r = 6 if i % 3 else 4.7
+                p.drawLine(QPointF(9, 9), QPointF(9 + math.cos(a) * r, 9 + math.sin(a) * r))
+        else:
+            gradient = QLinearGradient(4, 4, 14, 14)
+            for offset, color in ((0, "#EC6757"), (0.3, "#FFCE59"),
+                                  (0.53, "#58C491"), (0.8, "#539AFF"), (1, "#9D86FF")):
+                gradient.setColorAt(offset, QColor(color))
             p.setPen(Qt.NoPen)
-            p.setBrush(self._color)
-            p.drawPath(self._star_path(cx + 1.6, cy + 0.6, 5.8, 1.8))
-            p.drawPath(self._star_path(cx - 4.4, cy - 4.2, 2.6, 0.85))
-            p.drawPath(self._star_path(cx - 4.8, cy + 4.4, 2.0, 0.65))
-
-    @staticmethod
-    def _star_path(cx: float, cy: float, outer: float, inner: float) -> QPainterPath:
-        path = QPainterPath()
-        pts = [
-            QPointF(cx, cy - outer),
-            QPointF(cx + inner, cy - inner),
-            QPointF(cx + outer, cy),
-            QPointF(cx + inner, cy + inner),
-            QPointF(cx, cy + outer),
-            QPointF(cx - inner, cy + inner),
-            QPointF(cx - outer, cy),
-            QPointF(cx - inner, cy - inner),
-        ]
-        path.moveTo(pts[0])
-        for pt in pts[1:]:
-            path.lineTo(pt)
-        path.closeSubpath()
-        return path
+            p.setBrush(gradient)
+            star = QPainterPath(QPointF(9, 0.5))
+            star.quadTo(10, 8, 17.5, 9)
+            star.quadTo(10, 10, 9, 17.5)
+            star.quadTo(8, 10, 0.5, 9)
+            star.quadTo(8, 8, 9, 0.5)
+            p.drawPath(star)
 
 
 class DialWidget(QWidget):
@@ -258,7 +286,7 @@ class GroupPanelWidget(QWidget):
         header_layout.setSpacing(5)
         header_layout.setAlignment(Qt.AlignCenter)
 
-        self._icon = GroupIconWidget("codex", COLOR_MINT, self._header_wrap)
+        self._icon = GroupIconWidget("codex", self._header_wrap)
         self._title_label = QLabel(self._header_wrap)
         self._title_label.setFont(_make_font(12.5, QFont.DemiBold))
         self._title_label.setStyleSheet("color: #FFFFFF; background: transparent;")
@@ -299,19 +327,15 @@ class GroupPanelWidget(QWidget):
         loading: bool = False,
         issue: str | None = None,
         interval: int = 10,
+        last: bool = False,
     ) -> None:
-        # Update icon kind/color
         self._icon._kind = kind
-        self._icon._color = QColor(color)
         self._icon.update()
 
-        # Header layout: add subtle trailing padding on sparkles panels so last column clears refresh button
+        # Reserve space for the floating refresh button on the rightmost card.
         header_layout = self._header_wrap.layout()
-        if header_layout is not None:
-            header_layout.setContentsMargins(2, 0, 12 if kind == "sparkles" else 2, 0)
-
-        # Auto-fit title font down slightly before eliding (matching SwiftUI minimumScaleFactor)
-        max_title_px = 114 if kind == "sparkles" else 128
+        header_layout.setContentsMargins(2, 0, 26 if last else 2, 0)
+        max_title_px = 96 if last else 120
         chosen_font = _make_font(12.5, QFont.DemiBold)
         for px in (12.5, 12.0, 11.5, 11.0):
             cand = _make_font(px, QFont.DemiBold)
@@ -325,15 +349,15 @@ class GroupPanelWidget(QWidget):
         self._title_label.setText(elided_title)
         self._title_label.setToolTip(name if elided_title != name else "")
 
-        dimmed = pair is not None and (offline or bool(issue) or (kind == "sparkles" and pair.delayed(now, interval)))
-        short_title = "当前" if kind == "sparkles" else "5 小时"
+        dimmed = pair is not None and (offline or bool(issue) or (kind == "gemini" and pair.delayed(now, interval)))
+        short_title = "当前" if kind == "gemini" else "5 小时"
         self._short_dial.set_data(pair.short if pair else None, short_title, color, now, dimmed=dimmed)
         self._week_dial.set_data(pair.week if pair else None, "每周", color, now, dimmed=dimmed)
 
         status_text = self._format_status(name, kind, pair, now, offline, loading, issue, interval)
         stale = False
         if pair is not None:
-            stale = pair.delayed(now, interval) if kind == "sparkles" else (now - pair.at > 900)
+            stale = pair.delayed(now, interval) if kind == "gemini" else (now - pair.at > 900)
         warn = (issue is not None) or offline or stale
         color_css = "rgb(255, 186, 94)" if warn else "rgba(255, 255, 255, 0.62)"
         self._status_label.setStyleSheet(f"color: {color_css}; background: transparent;")
@@ -355,7 +379,9 @@ class GroupPanelWidget(QWidget):
     ) -> str:
         if issue == "正在同步…" or (issue and pair is None):
             return issue
-        if kind == "sparkles" and pair is None:
+        if kind == "claude" and pair is None:
+            return "右键设置 Claude Code"
+        if kind == "gemini" and pair is None:
             return "右键绑定账号" if name == "Gemini App" else "等待浏览器同步"
         if loading and pair is None:
             return "读取中…"
@@ -368,7 +394,7 @@ class GroupPanelWidget(QWidget):
         if issue:
             prefix = "" if pair.source == "web" else "快照 "
             return f"{issue} · {prefix}{ts}"
-        if kind == "sparkles":
+        if kind == "gemini":
             if pair.source == "web":
                 label = "同步延迟 " if pair.delayed(now, interval) else "网页同步 "
             else:
@@ -584,97 +610,51 @@ class LocalQuotaWindow(QWidget):
         requested: bool,
         notice: str,
         statuses: dict | None = None,
+        selection: list[str] | None = None,
+        claude: Pair | None = None,
     ) -> None:
-        active = [a for a in accounts if a.enabled]
-        columns = min(4, 2 + (1 if not accounts else len(active)))
-        width = self.target_width(columns)
-
-        # Anchor right edge when resizing dynamically, matching macOS resize()
+        cards = card_titles(accounts)
+        visible = visible_cards(cards, selection)
+        keys = [key for key in cards if key in visible]
+        width = self.target_width(min(4, len(keys)))
         if self.width() != width:
             old_right = self.x() + self.width()
+            screen = QApplication.screenAt(self.frameGeometry().center()) or self.screen()
             self.setFixedWidth(width)
-            if self.isVisible() and old_right > width:
-                self.move(old_right - width, self.y())
+            if self.isVisible() and screen:
+                area = screen.availableGeometry()
+                x = max(area.left(), min(old_right - width, area.right() + 1 - width))
+                self.move(x, self.y())
+                self.position_changed.emit(x, self.y())
 
-        # Build panel specifications
-        specs: list[dict] = [
-            dict(
-                name="Codex",
-                kind="codex",
-                color=COLOR_MINT,
-                pair=codex,
-                offline=False,
-                loading=busy,
-                issue=None,
-            ),
-            dict(
-                name="Antigravity" if columns == 2 else "Gemini · Antigravity",
-                kind="sparkle",
-                color=COLOR_SKY,
-                pair=antigravity,
-                offline=not online,
-                loading=busy,
-                issue=None,
-            ),
-        ]
-        if not accounts:
-            if bound:
-                specs.append(
-                    dict(
-                        name="Gemini",
-                        kind="sparkles",
-                        color=COLOR_LAVENDER,
-                        pair=None,
-                        offline=False,
-                        loading=False,
-                        issue="绑定异常 · 请检查配置",
-                    )
-                )
-            else:
-                specs.append(
-                    dict(
-                        name="Gemini App",
-                        kind="sparkles",
-                        color=COLOR_LAVENDER,
-                        pair=standalone,
-                        offline=False,
-                        loading=False,
-                        issue=None,
-                    )
-                )
-        for row in active:
-            specs.append(
-                dict(
-                    name="Gemini · " + row.label,
-                    kind="sparkles",
-                    color=COLOR_LAVENDER,
-                    pair=row.pair,
-                    offline=False,
-                    loading=False,
-                    issue=(statuses or {}).get(row.account) or row.issue,
-                )
-            )
-
-        self._ensure_panel_count(len(specs))
-        for panel, spec in zip(self._panels, specs):
-            assert isinstance(panel, GroupPanelWidget)
+        rows = {"web:" + row.account: row for row in accounts if row.enabled}
+        values = {"codex": codex, "antigravity": antigravity, "claude": claude,
+                  "gemini": None if bound else standalone}
+        colors = {"codex": COLOR_MINT, "antigravity": COLOR_SKY, "gemini": COLOR_LAVENDER,
+                  "claude": COLOR_CLAUDE}
+        self._ensure_panel_count(len(keys))
+        for index, (panel, key) in enumerate(zip(self._panels, keys)):
+            row = rows.get(key)
+            kind = "gemini" if row else key
+            last = index == len(keys) - 1 or index >= 3
+            name = cards[key]
+            issue = None
+            if row:
+                issue = (statuses or {}).get(row.account) or row.issue
+            elif key == "gemini" and bound:
+                issue = "绑定异常 · 请检查配置"
+            elif key == "antigravity" and not last:
+                name = "Gemini · Antigravity"
             panel.set_data(
-                name=spec["name"],
-                kind=spec["kind"],
-                color=spec["color"],
-                pair=spec["pair"],
-                now=now,
-                offline=spec["offline"],
-                loading=spec["loading"],
-                issue=spec["issue"],
-                interval=interval,
+                name=name, kind=kind, color=colors[kind],
+                pair=row.pair if row else values[key], now=now,
+                offline=key == "antigravity" and not online,
+                loading=busy and key in ("codex", "antigravity"),
+                issue=issue, interval=interval, last=last,
             )
 
-        content_width = max(width, len(specs) * 167 + 7)
-        self._container.setFixedSize(content_width, self.HEIGHT)
-        self._scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarAsNeeded if len(active) > 2 else Qt.ScrollBarAlwaysOff
-        )
+        self._container.setFixedSize(self.target_width(len(keys)), self.HEIGHT)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded if len(keys) > 4 else Qt.ScrollBarAlwaysOff)
         self._scroll.setGeometry(0, 0, width, self.HEIGHT)
 
         self._refresh_btn.set_spinning(requested)

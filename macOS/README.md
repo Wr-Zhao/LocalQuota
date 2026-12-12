@@ -8,7 +8,7 @@
 
 **把 AI 剩余额度放在 Mac 桌面上。**
 
-A lightweight, local-first macOS desktop widget for Codex, Antigravity, and multi-account Gemini quotas.
+A lightweight, local-first macOS desktop widget for Codex, Antigravity, multi-account Gemini, and optional Claude Code quotas.
 
 [![macOS checks](https://github.com/rayne-zz/LocalQuota/actions/workflows/test.yml/badge.svg)](https://github.com/rayne-zz/LocalQuota/actions/workflows/test.yml)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue)
@@ -22,7 +22,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 
 - **多源同屏**　同时查看 Codex、Antigravity 中的 Gemini，以及一个或多个独立 Gemini 网页账号的剩余额度与重置倒计时
 - **轻量常驻**　贴在桌面不占程序坞，支持拖动位置、窗口置顶、右上角一键刷新（`↻`）与开机登录自启
-- **可选菜单栏**　默认关闭。开启后在顶部菜单栏显示 Codex 5 小时剩余额度，点击可查看 Codex、Antigravity 和已启用的 Gemini 账号摘要，离线或快照读数会标明状态
+- **可选菜单栏**　勾选任意来源和周期，每个来源用独立图标显示剩余百分比。新安装默认关闭，旧版启用过的用户继续显示 Codex 的 5 小时额度
 - **本地存储**　账号绑定和额度缓存保存在这台 Mac 上。网页同步会通过浏览器访问 Google 官方用量页，扩展不申请 Cookie 权限
 
 ---
@@ -34,6 +34,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 | **Codex** | 在本机用 ChatGPT 账号登录 Codex 并使用一次 | 每分钟读取本地会话日志中的最新额度记录（支持标准 5 小时与一周窗口） |
 | **Gemini · Antigravity** | 安装、登录并保持 Antigravity 运行 | 每分钟向本机回环服务查询。关闭后在小组件本次运行期间保留上次读数并标注离线 |
 | **独立 Gemini 账号** | 在同一浏览器用户配置中登录 Google 账号并绑定（[见下文](#配置-gemini-多账号)） | 实验性扩展按设定频率（默认每 10 分钟）访问官方用量页。需保留至少一个普通窗口（可最小化），无需打开 Gemini App |
+| **Claude Code（可选）** | [主动接入状态栏](#可选的-claude-code-额度)，需要账号提供订阅额度 | Claude Code 收到回复并提供额度后更新。仅显示可用的周期 |
 | **Gemini 手动快照** | 未绑定网页账号时，通过右键菜单手动导入中文用量文字 | 手动导入只更新一次。也可选择授权辅助功能，在 Gemini App 中文「用量限额」面板刚更新时读取 |
 
 > [!NOTE]
@@ -69,6 +70,24 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 
 ---
 
+## 只显示需要的额度
+
+右键小组件 → **显示内容**，选择 **只看 Codex**、**只看 Antigravity**、某个 Gemini 账号或 **只看 Claude**，窗口会缩成一列。也可以在 **自由组合** 下逐项勾选。至少保留一列，超过四列时可横向滚动。**恢复默认（收起 Claude）** 会显示 Codex、Antigravity 和已启用的 Gemini 账号。
+
+桌面和顶部菜单栏分别记住选择。隐藏 Gemini 卡片仍会同步。要暂停该账号，在主菜单取消勾选 **同步 · 账号昵称**。
+
+右键 → **菜单栏显示**，勾选一个或多个来源，可选择 **短周期（5 小时或当前）**、**每周** 或 **短周期 / 每周**。图标优先使用本机应用图标，未安装对应应用时使用系统符号。看到 **⚠︎** 时，读数可能来自快照、离线或未完成的同步。悬停可核对账号、两个周期和记录时间，点击可打开摘要和设置。选 **全部隐藏** 即可关闭菜单栏显示。
+
+## 可选的 Claude Code 额度
+
+没有 Claude 订阅可以跳过。Claude 卡片默认收起，单独勾选它只会改变显示。
+
+1. 已使用 Claude Code 且账号提供订阅额度时，右键小组件 → **设置 Claude Code…** → **接入**。程序会在 Claude Code 用户设置 `settings.json` 中添加 `statusLine`，保留其他设置。已有自定义状态栏时会退出，不覆盖原配置。
+2. 重启 Claude Code，等它回复一次。小组件从[官方状态栏的额度字段](https://code.claude.com/docs/en/statusline#rate-limit-usage)读取 5 小时与每周用量并换算为剩余百分比。没有可用字段时显示 **—**。刷新只重读本机缓存，无法主动向 Claude 查询。
+3. 只想收起卡片可在 **显示内容** 中取消勾选。停止采集、移动安装目录或卸载前，选择 **设置 Claude Code… → 断开接入**，再重启 Claude Code。此操作只移除与当前安装匹配的状态栏命令并清除 Claude 额度缓存。
+
+脚本只在本机保存额度、重置时间和记录时间，不保存会话内容、工作目录或登录令牌。此功能使用模拟额度测试，尚未用真实订阅验证。
+
 ## 配置 Gemini 多账号
 
 独立 Gemini 账号的后台同步是实验功能。扩展读取 [Google 官方用量页](https://gemini.google.com/usage)（优先简体中文，也兼容常见英文文案），无需打开 Gemini Mac App。
@@ -85,7 +104,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
    - 网址同时没有 `/u/` 和 `authuser` 时，默认序号通常为 **`0`**
    - 网址含 `/u/1/` 或 `authuser=1` 时序号为 **`1`**（以此类推）
 2. 右键桌面小组件，选择 **添加或更新 Gemini 账号…**，依次选择浏览器、填写自定义昵称、完整邮箱和账号序号（昵称最多 16 个字符，序号为 0–99，昵称与序号均不可重复）。
-3. 重复上一步可添加多个账号。右键菜单中可分别勾选/取消 **显示并同步**（取消勾选将隐藏该分组并停止查询）。独立账号超过 2 个时，可用触控板横向滚动查看。
+3. 重复上一步可添加多个账号。右键菜单中可分别勾选或取消 **同步 · 账号昵称**。取消后会隐藏该账号并停止查询。要保留同步并收起卡片，请使用 **显示内容**。
 
 ### 第 2 步　在 Chrome 加载 `extension` 文件夹
 
@@ -123,7 +142,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 | 显示 **「网页超时」**、**「未识别用量」** 或 **「同步延迟」** | 手动打开官方用量页确认「当前用量」和「每周限额」均正常加载。网络代理波动或页面改版可能影响读取 |
 | **Codex** 数值未变化 | 确认本机 Codex 最近有新的会话用量记录（其他设备产生的消耗可能要等本机产生新记录后才反映出来） |
 | **Antigravity** 显示离线 | 启动并登录 Antigravity 桌面端（仅支持提供本机配额服务的版本） |
-| 桌面找不到小组件 | 按 `⌘ 空格` 重新打开 LocalQuota，找到后右键勾选 **在菜单栏显示 Codex 额度**，下次可直接从菜单栏置顶或移到右上角 |
+| 桌面找不到小组件 | 按 `⌘ 空格` 重新打开 LocalQuota，找到后右键打开 **菜单栏显示** 并勾选任一来源，下次可直接从菜单栏置顶或移到右上角 |
 
 ---
 
@@ -135,7 +154,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
   - **Antigravity**　仅向经过进程路径与 `127.0.0.1` 监听端口双重核对的本机回环地址请求配额，禁用代理（`--noproxy '*'`）。
   - **独立 Gemini**　扩展仅申请 `https://gemini.google.com/*`、定时器、会话存储与本机消息权限，**不申请 Cookie 或浏览历史权限**。邮箱在网页内转换为 SHA-256 摘要，用于和本机绑定比对。摘要不等于匿名化。昵称会显示在桌面和菜单栏，请避免填写真实邮箱。绑定时，程序也会在选定浏览器的 NativeMessagingHosts 目录注册本机连接器。
 - **连接器隔离**　Native Messaging 连接器仅放行本扩展的固定 ID，且不会在未启用网页同步时保持后台常驻。网页同步不需要 macOS 辅助功能权限。
-- **免责声明**　本项目不隶属于 OpenAI 或 Google。请勿在公开 Issue 中附带账号配置文件、登录文件、完整日志或未打码的个人截图。
+- **免责声明**　本项目不隶属于 OpenAI、Google 或 Anthropic。请勿在公开 Issue 中附带账号配置文件、登录文件、完整日志或未打码的个人截图。
 
 ---
 
@@ -146,7 +165,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 
 ### 登录启动与完整卸载
 - **登录启动**　直接在右键菜单勾选/取消 **登录时启动**，或在源码目录运行 `bash login.sh enable` / `bash login.sh disable`。
-- **完整卸载**
+- **完整卸载**　接入过 Claude Code 的用户，请先选择 **设置 Claude Code… → 断开接入** 并重启 Claude Code。
   1. 右键小组件 → **停用同步并移除所有账号…**（会自动注销本机连接器）
   2. 在浏览器扩展管理页移除 LocalQuota 扩展
   3. 取消 **登录时启动**，退出小组件并删除 `~/Applications/LocalQuota.app` 和安装器创建的 `LocalQuota - Chrome extension` 快捷入口

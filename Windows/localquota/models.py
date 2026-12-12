@@ -106,3 +106,35 @@ class WebAccount:
     pair: Pair | None = None
     issue: str | None = None
     issue_at: float = 0.0
+
+
+def card_titles(accounts: list[WebAccount]) -> dict[str, str]:
+    cards = {"codex": "Codex", "antigravity": "Antigravity"}
+    if not accounts:
+        cards["gemini"] = "Gemini App"
+    for row in accounts:
+        if row.enabled:
+            cards["web:" + row.account] = "Gemini · " + row.label
+    cards["claude"] = "Claude"
+    return cards
+
+
+def reconcile_cards(cards: dict[str, str], selection: object) -> set[str]:
+    """Keep stable account IDs. A previously empty Gemini slot follows the first binding."""
+    if not isinstance(selection, (set, list, tuple)):
+        return set()
+    ids = {key for key in selection if isinstance(key, str)}
+    kept = ids.intersection(cards)
+    if "gemini" in ids:
+        first = next((k for k in cards if k.startswith("web:")), None)
+        if first:
+            kept.add(first)
+    elif "gemini" in cards and any(k.startswith("web:") for k in ids):
+        kept.add("gemini")
+    return kept
+
+
+def visible_cards(cards: dict[str, str], selection: object) -> set[str]:
+    if selection == ["*"]:
+        return set(cards)
+    return reconcile_cards(cards, selection) or (set(cards) - {"claude"})

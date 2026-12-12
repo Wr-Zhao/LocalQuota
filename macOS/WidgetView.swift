@@ -5,6 +5,58 @@ import SwiftUI
 let mint = Color(red: 0.37, green: 0.91, blue: 0.77)
 let sky = Color(red: 0.45, green: 0.72, blue: 1)
 let warm = Color(red: 1, green: 0.73, blue: 0.37)
+// Reuse installed app artwork locally. No third-party icon files are bundled.
+extension WidgetCard {
+  private static func icon(_ bundleID: String) -> NSImage? {
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+    else { return nil }
+    return NSWorkspace.shared.icon(forFile: url.path)
+  }
+
+  private static let codexIcon: NSImage? = {
+    for id in ["com.openai.codex", "com.openai.chat"] {
+      guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { continue }
+      let path = url.appendingPathComponent("Contents/Resources/icon-codex-dark-color.png")
+      if let image = NSImage(contentsOf: path) { return image }
+      if url.lastPathComponent == "Codex.app" { return NSWorkspace.shared.icon(forFile: url.path) }
+    }
+    return nil
+  }()
+  private static let antiIcon = icon("com.google.antigravity")
+  private static let geminiIcon = icon("com.google.GeminiMacOS")
+  private static let claudeIcon = icon("com.anthropic.claudefordesktop")
+
+  var appIcon: NSImage? {
+    switch self {
+    case .codex: return Self.codexIcon
+    case .antigravity: return Self.antiIcon
+    case .gemini, .web: return Self.geminiIcon
+    case .claude: return Self.claudeIcon
+    }
+  }
+  var symbol: String {
+    switch self {
+    case .codex: return "terminal.fill"
+    case .antigravity: return "mountain.2.fill"
+    case .gemini, .web: return "sparkle"
+    case .claude: return "sun.max.fill"
+    }
+  }
+  func image(size: CGFloat) -> NSImage? {
+    let image = (appIcon?.copy() as? NSImage) ?? NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+    image?.size = NSSize(width: size, height: size)
+    return image
+  }
+  var color: Color {
+    switch self {
+    case .codex: return mint
+    case .antigravity: return sky
+    case .gemini, .web: return Color(red: 0.76, green: 0.65, blue: 1)
+    case .claude: return Color(red: 1, green: 0.57, blue: 0.39)
+    }
+  }
+}
+
 struct Dial: View {
   let l: Limit?
   let title: String
@@ -36,8 +88,9 @@ struct Dial: View {
 }
 struct GroupPanel: View {
   let name: String
-  let symbol: String
-  let color: Color
+  let card: WidgetCard
+  var color: Color { card.color }
+  var isGemini: Bool { card.isGemini }
   let pair: Pair?
   let now: Double
   let offline: Bool
@@ -60,21 +113,11 @@ struct GroupPanel: View {
     f.dateFormat = "MM/dd HH:mm"
     return f
   }()
-  private static let codexIcon: NSImage? = {
-    for id in ["com.openai.codex", "com.openai.chat"] {
-      guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
-        continue
-      }
-      let path = app.appendingPathComponent("Contents/Resources/icon-codex-dark-color.png")
-      if let image = NSImage(contentsOf: path) { return image }
-      if app.lastPathComponent == "Codex.app" { return NSWorkspace.shared.icon(forFile: app.path) }
-    }
-    return nil
-  }()
   var status: String {
     if syncing { return "正在同步…" }
     if let issue, pair == nil { return issue }
-    if symbol == "sparkles" && pair == nil { return name == "Gemini App" ? "右键绑定账号" : "等待浏览器同步" }
+    if case .claude = card, pair == nil { return "右键设置 Claude Code" }
+    if isGemini && pair == nil { return name == "Gemini App" ? "右键绑定账号" : "等待浏览器同步" }
     if loading && pair == nil { return "读取中…" }
     guard let pair else { return offline ? "请打开 Antigravity" : "等待 Codex 用量记录" }
     let date = Date(timeIntervalSince1970: pair.at)
@@ -82,7 +125,7 @@ struct GroupPanel: View {
     if let issue {
       return issue + " · " + (pair.source == "web" ? "" : "快照 ") + df.string(from: date)
     }
-    if symbol == "sparkles" {
+    if isGemini {
       let late = pair.delayed(at: now, interval: interval)
       return (pair.source == "web" ? (late ? "同步延迟 " : synced ? "✓ 网页同步 " : "网页同步 ") : "快照 ") + df.string(from: date)
     }
@@ -90,7 +133,7 @@ struct GroupPanel: View {
   }
   private var stale: Bool {
     guard let pair else { return false }
-    if symbol == "sparkles" {
+    if isGemini {
       return pair.delayed(at: now, interval: interval)
     }
     return now - pair.at > 900
@@ -103,20 +146,20 @@ struct GroupPanel: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 4) {
-        if name == "Codex", let image = Self.codexIcon {
+        if let image = card.appIcon {
           Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(
             width: 19, height: 19)
         } else {
-          Image(systemName: symbol).foregroundStyle(color).font(.system(size: 12, weight: .bold))
+          Image(systemName: card.symbol).foregroundStyle(color).font(.system(size: 12, weight: .bold))
         }
         Text(name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(
           0.76
-        ).frame(maxWidth: symbol == "sparkles" ? 97 : nil)
-      }.frame(height: 19).padding(.trailing, (reservesRefreshSpace || nearRefreshButton) ? 24 : 0)
+        ).help(name)
+      }.frame(maxWidth: 150, maxHeight: 19).padding(.trailing, (reservesRefreshSpace || nearRefreshButton) ? 24 : 0)
       HStack(spacing: 4) {
-        Dial(l: pair?.short, title: symbol == "sparkles" ? "当前" : "5 小时", color: color, now: now)
+        Dial(l: pair?.short, title: card.shortTitle, color: color, now: now)
         Dial(l: pair?.week, title: "每周", color: color, now: now)
-      }.padding(.top, 8).opacity(pair == nil ? 1 : issue != nil || (symbol == "sparkles" && stale) ? 0.55 : offline ? 0.68 : 1)
+      }.padding(.top, 8).opacity(pair == nil ? 1 : issue != nil || (isGemini && stale) ? 0.55 : offline ? 0.68 : 1)
       Group {
         if let retry, issue != nil, !syncing {
           Button(action: retry) { statusLabel }.buttonStyle(.plain).help("仅刷新此账号")
@@ -161,45 +204,47 @@ private struct RefreshGlyph: View {
 struct Widget: View {
   @ObservedObject var model: Model
   var divider: some View { Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 115) }
-  func appPanel(_ title: String, _ pair: Pair?, _ issue: String? = nil,
-    account: String? = nil, rightmost: Bool = true) -> some View {
+  func panel(_ card: WidgetCard, last: Bool, scrolling: Bool) -> some View {
+    var name = card.title
+    var offline = false, loading = false
+    var issue: String?
+    var account: String?
+    switch card {
+    case .codex: loading = model.busy
+    case .antigravity:
+      if !last { name = "Gemini · Antigravity" }
+      offline = !model.online
+      loading = model.busy
+    case .gemini:
+      if model.bound { issue = "绑定异常 · 请检查配置" }
+    case .web(let row):
+      account = row.account
+      issue = model.webIssue(row)
+    case .claude: break
+    }
     let key = account ?? ""
     let retry: (() -> Void)? = account.map { id in { model.manualRefresh(account: id) } }
     return GroupPanel(
-      name: title, symbol: "sparkles", color: Color(red: 0.76, green: 0.65, blue: 1), pair: pair,
-      now: model.now, offline: false, loading: false, issue: issue,
+      name: name, card: card, pair: card.reading(in: model), now: model.now,
+      offline: offline, loading: loading, issue: issue,
       syncing: model.webPending.contains(key), synced: model.webSucceeded.contains(key),
-      reservesRefreshSpace: rightmost, scrollingWidth: model.active.count > 2 ? model.width : nil,
+      reservesRefreshSpace: last, scrollingWidth: scrolling ? model.width : nil,
       retry: retry, interval: model.interval)
   }
-  var contents: some View {
+
+  func contents(_ cards: [WidgetCard]) -> some View {
     HStack(spacing: 8) {
-      GroupPanel(
-        name: "Codex", symbol: "chevron.left.forwardslash.chevron.right", color: mint,
-        pair: model.cx, now: model.now, offline: false, loading: model.busy)
-      divider
-      GroupPanel(
-        name: model.columns == 2 ? "Antigravity" : "Gemini · Antigravity", symbol: "sparkle",
-        color: sky, pair: model.ag, now: model.now, offline: !model.online, loading: model.busy,
-        reservesRefreshSpace: model.columns == 2)
-      if model.accounts.isEmpty {
-        divider
-        if model.bound {
-          appPanel("Gemini", nil, "绑定异常 · 请检查配置")
-        } else {
-          appPanel("Gemini App", model.standalone)
-        }
-      }
-      ForEach(model.active) { row in
-        divider
-        appPanel("Gemini · " + row.label, row.pair, model.webIssue(row), account: row.account,
-          rightmost: model.active.count <= 2 && row.id == model.active.last?.id)
+      ForEach(cards) { card in
+        if card.id != cards.first?.id { divider }
+        panel(card, last: card.id == cards.last?.id, scrolling: cards.count > 4)
       }
     }.padding(.horizontal, 12).frame(height: 146)
   }
   var body: some View {
+    let cards = model.visibleCards
     Group {
-      if model.active.count > 2 { ScrollView(.horizontal) { contents } } else { contents }
+      if cards.count > 4 { ScrollView(.horizontal) { contents(cards) } }
+      else { contents(cards) }
     }.foregroundStyle(.white).frame(width: model.width, height: 146)
       .coordinateSpace(name: "quotaViewport")
       .background(

@@ -35,16 +35,154 @@ struct Reading: Decodable {
   let gemini: Pair?
 }
 
+enum WidgetCard: Identifiable {
+  case codex, antigravity, gemini, web(WebAccount), claude
+
+  var id: String {
+    switch self {
+    case .codex: return "codex"
+    case .antigravity: return "antigravity"
+    case .gemini: return "gemini"
+    case .web(let row): return "web:" + row.account
+    case .claude: return "claude"
+    }
+  }
+
+  var title: String {
+    switch self {
+    case .codex: return "Codex"
+    case .antigravity: return "Antigravity"
+    case .gemini: return "Gemini App"
+    case .web(let row): return "Gemini · " + row.label
+    case .claude: return "Claude"
+    }
+  }
+
+  var isGemini: Bool {
+    switch self {
+    case .gemini, .web: return true
+    default: return false
+    }
+  }
+  var shortTitle: String { isGemini ? "当前" : "5 小时" }
+
+  func reading(in model: Model) -> Pair? {
+    switch self {
+    case .codex: return model.cx
+    case .antigravity: return model.ag
+    case .gemini: return model.bound ? nil : model.standalone
+    case .web(let row): return row.pair
+    case .claude: return model.claude
+    }
+  }
+}
+
+enum MenuPeriod: String, CaseIterable {
+  case short, week, both
+
+  var title: String {
+    switch self {
+    case .short: return "短周期（5 小时或当前）"
+    case .week: return "每周"
+    case .both: return "短周期 / 每周"
+    }
+  }
+
+  func text(_ pair: Pair?, now: Double) -> String {
+    let short = pair?.short?.summary(now) ?? "—"
+    let week = pair?.week?.summary(now) ?? "—"
+    switch self {
+    case .short: return short
+    case .week: return week
+    case .both: return short + " / " + week
+    }
+  }
+}
+
 final class Model: ObservableObject {
   @Published var interval = GeminiPanel.interval
   @Published var accounts = GeminiPanel.accounts()
   var active: [WebAccount] { accounts.filter { $0.enabled } }
-  var columns: Int { min(4, 2 + (accounts.isEmpty ? 1 : active.count)) }
-  var width: CGFloat { CGFloat(columns * 167 + 7) }
+  private let preferences: UserDefaults
+  private static let cardsKey = "VisibleWidgetCards"
+  private static let menuKey = "MenuBarCards"
+  @Published private var selection: Set<String>
+  private(set) var menuIDs: Set<String>
+  private(set) var menuPeriod: MenuPeriod
+
+  init(preferences: UserDefaults = .standard) {
+    self.preferences = preferences
+    selection = Set(preferences.stringArray(forKey: Self.cardsKey) ?? [])
+    let legacy = preferences.bool(forKey: "ShowInMenuBar") ? ["codex"] : []
+    menuIDs = Set(preferences.stringArray(forKey: Self.menuKey) ?? legacy)
+    menuPeriod = MenuPeriod(rawValue: preferences.string(forKey: "MenuBarPeriod") ?? "") ?? .short
+  }
+
+  var cards: [WidgetCard] {
+    let gemini: [WidgetCard] = accounts.isEmpty ? [.gemini] : active.map(WidgetCard.web)
+    return [.codex, .antigravity] + gemini + [.claude]
+  }
+
+  var visibleCards: [WidgetCard] {
+    let available = cards
+    if selection.contains("*") { return available }
+    let chosen = available.filter { selection.contains($0.id) }
+    return chosen.isEmpty ? available.filter { $0.id != WidgetCard.claude.id } : chosen
+  }
+
+  // Default follows new accounts, keeping Claude opt-in. Never allow a blank widget.
+  func showCards(_ ids: Set<String>) {
+    let available = Set(cards.map(\.id))
+    let chosen = ids.intersection(available)
+    guard !chosen.isEmpty else { return }
+    if chosen == available { saveSelection(["*"]) }
+    else if chosen == available.subtracting([WidgetCard.claude.id]) { saveSelection([]) }
+    else { saveSelection(chosen) }
+    updated?()
+  }
+
+  private func saveSelection(_ ids: Set<String>) {
+    guard ids != selection else { return }
+    selection = ids
+    if ids.isEmpty { preferences.removeObject(forKey: Self.cardsKey) }
+    else { preferences.set(ids.sorted(), forKey: Self.cardsKey) }
+  }
+
+  func showMenuCards(_ ids: Set<String>) {
+    menuIDs = ids.intersection(cards.map(\.id))
+    preferences.set(menuIDs.sorted(), forKey: Self.menuKey)
+    updated?()
+  }
+
+  func setMenuPeriod(_ period: MenuPeriod) {
+    menuPeriod = period
+    preferences.set(period.rawValue, forKey: "MenuBarPeriod")
+    updated?()
+  }
+
+  func updateAccounts(_ rows: [WebAccount]) {
+    accounts = rows
+    let available = Set(cards.map(\.id))
+    func reconcile(_ ids: Set<String>) -> Set<String> {
+      var kept = ids.intersection(available)
+      if ids.contains("gemini"), let first = active.first {
+        kept.insert(WidgetCard.web(first).id)
+      } else if rows.isEmpty && ids.contains(where: { $0.hasPrefix("web:") }) {
+        kept.insert("gemini")
+      }
+      return kept
+    }
+    if !selection.contains("*") { saveSelection(reconcile(selection)) }
+    let menu = reconcile(menuIDs)
+    if menu != menuIDs { showMenuCards(menu) }
+  }
+
+  var width: CGFloat { CGFloat(min(4, visibleCards.count) * 167 + 7) }
   @Published var bound = GeminiPanel.bound
   @Published var standalone = GeminiPanel.bound ? nil : GeminiPanel.load()
   @Published var cx: Pair?
   @Published var ag: Pair?
+  @Published var claude: Pair?
   @Published var online = false
   @Published var busy = false
   @Published private(set) var webPending: Set<String> = []
@@ -196,8 +334,9 @@ final class Model: ObservableObject {
 
   func reloadWeb() {
     let rows = GeminiPanel.accounts()
-    accounts = rows
     bound = GeminiPanel.bound
+    updateAccounts(rows)
+    claude = Self.loadClaude(from: GeminiPanel.dir.appendingPathComponent("claude.json"))
     interval = GeminiPanel.interval
     let enabled = Set(active.map(\.account))
     webPending.formIntersection(enabled)
@@ -223,6 +362,17 @@ final class Model: ObservableObject {
     }
     now = Date().timeIntervalSince1970
     updated?()
+  }
+
+  static func loadClaude(from url: URL, now: Double = Date().timeIntervalSince1970) -> Pair? {
+    guard let data = try? Data(contentsOf: url), data.count < 4096,
+      let pair = try? JSONDecoder().decode(Pair.self, from: data), pair.source == "claude",
+      (0...604800).contains(now - pair.at) else { return nil }
+    let limits = [pair.short, pair.week].compactMap { $0 }
+    guard !limits.isEmpty, limits.allSatisfy({ limit in
+      (0...100).contains(limit.pct) && limit.reset.map { $0 > 0 && $0 < 1e11 } == true
+    }) else { return nil }
+    return pair
   }
 
   deinit {

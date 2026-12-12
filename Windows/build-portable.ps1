@@ -4,7 +4,7 @@ $out = Join-Path ([IO.Path]::GetTempPath()) ("LocalQuota-package-" + [guid]::New
 $package = New-Item -ItemType Directory -Path (Join-Path $out 'LocalQuota-Windows')
 $files = @(
     'run.pyw', '启动 LocalQuota.vbs', '安装.bat', 'README.md', 'LICENSE',
-    'localquota/__init__.py', 'localquota/app.py', 'localquota/bridge_win.py',
+    'localquota/__init__.py', 'localquota/app.py', 'localquota/bridge_win.py', 'localquota/claude_status.py',
     'localquota/dialogs.py', 'localquota/gemini_store.py', 'localquota/models.py',
     'localquota/paths.py', 'localquota/startup_win.py', 'localquota/usage_win.py',
     'localquota/widget_view.py', 'extension/manifest.json', 'extension/worker.js', 'extension/usage.js'

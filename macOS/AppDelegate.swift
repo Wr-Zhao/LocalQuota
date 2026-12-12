@@ -15,7 +15,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var win: NSWindow!
   var host: NSHostingView<Widget>!
   var monitor: Any?
-  var statusItem: NSStatusItem?
+  var statusItems: [String: NSStatusItem] = [:]
   #if DEBUG
     var snapshots = 0
   #endif
@@ -69,7 +69,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func resize() {
     var r = win.frame
     guard r.width != model.width else { return }
-    r.origin.x = r.maxX - model.width
+    let oldRight = r.maxX
+    let screenFrame = win.screen?.visibleFrame
+    r.origin.x = oldRight - model.width
+    if let area = screenFrame {
+      r.origin.x = max(area.minX, min(r.origin.x, area.maxX - model.width))
+    }
     r.size.width = model.width
     win.setFrame(r, display: true)
     screen()
@@ -93,8 +98,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     item(model.top ? "取消置顶" : "窗口置顶", #selector(pin))
     item("移到右上角", #selector(place))
     m.addItem(.separator())
-    item("在菜单栏显示 Codex 额度", #selector(toggleMenu))
-    m.items.last?.state = statusItem == nil ? .off : .on
+    m.addItem(withTitle: "显示内容", action: nil, keyEquivalent: "").submenu = cardMenu()
+    m.addItem(withTitle: "菜单栏显示", action: nil, keyEquivalent: "").submenu = menuBarOptions()
     item("登录时启动", #selector(toggleLogin))
     m.items.last?.state = loginEnabled ? .on : .off
     let interval = NSMenuItem(title: "网页同步频率", action: nil, keyEquivalent: "")
@@ -112,13 +117,14 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     interval.submenu = options
     m.addItem(interval)
     m.addItem(.separator())
+    item("设置 Claude Code…", #selector(claudeSetup))
     item("打开 Antigravity", #selector(openAG))
     item("打开 Gemini App", #selector(openNative))
     item("添加或更新 Gemini 账号…", #selector(bindWeb))
     if !model.accounts.isEmpty {
       for row in model.accounts {
         let account = NSMenuItem(
-          title: "显示并同步 · " + row.label + "  (u/" + String(row.slot) + ")",
+          title: "同步 · " + row.label + "  (u/" + String(row.slot) + ")",
           action: #selector(toggleAccount(_:)), keyEquivalent: "")
         account.state = row.enabled ? .on : .off
         account.target = self
@@ -198,38 +204,120 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     do { try task.run() } catch { showError("无法启动登录项设置脚本") }
   }
-  @objc func toggleMenu() {
-    UserDefaults.standard.set(statusItem == nil, forKey: "ShowInMenuBar")
-    updateStatus()
+  private func cardItem(_ card: WidgetCard, _ action: Selector, prefix: String = "") -> NSMenuItem {
+    let item = NSMenuItem(title: prefix + card.title, action: action, keyEquivalent: "")
+    item.target = self
+    item.image = card.image(size: 17)
+    item.representedObject = card.id
+    return item
   }
+
+  func cardMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    let visible = Set(model.visibleCards.map(\.id))
+    for card in model.cards {
+      let item = cardItem(card, #selector(onlyCard(_:)), prefix: "只看 ")
+      item.state = visible == [card.id] ? .on : .off
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
+    menu.addItem(.sectionHeader(title: "自由组合"))
+    for card in model.cards {
+      let item = cardItem(card, #selector(toggleCard(_:)))
+      item.state = visible.contains(card.id) ? .on : .off
+      item.isEnabled = visible != [card.id]
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
+    menu.addItem(withTitle: "显示全部", action: #selector(showAll), keyEquivalent: "").target = self
+    menu.addItem(withTitle: "恢复默认（收起 Claude）", action: #selector(showDefault), keyEquivalent: "").target = self
+    return menu
+  }
+
+  @objc func onlyCard(_ sender: NSMenuItem) {
+    if let id = sender.representedObject as? String { model.showCards([id]) }
+  }
+  @objc func toggleCard(_ sender: NSMenuItem) {
+    guard let id = sender.representedObject as? String else { return }
+    model.showCards(Set(model.visibleCards.map(\.id)).symmetricDifference([id]))
+  }
+  @objc func showAll() { model.showCards(Set(model.cards.map(\.id))) }
+  @objc func showDefault() { model.showCards(Set(model.cards.map(\.id)).subtracting(["claude"])) }
+
+  func menuBarOptions() -> NSMenu {
+    let menu = NSMenu()
+    menu.addItem(.sectionHeader(title: "显示来源（可多选）"))
+    for card in model.cards {
+      let item = cardItem(card, #selector(toggleMenuCard(_:)))
+      item.state = model.menuIDs.contains(card.id) ? .on : .off
+      menu.addItem(item)
+    }
+    menu.addItem(withTitle: "全部隐藏", action: #selector(hideMenuCards), keyEquivalent: "").target = self
+    menu.addItem(.separator())
+    menu.addItem(.sectionHeader(title: "显示周期"))
+    for period in MenuPeriod.allCases {
+      let item = menu.addItem(withTitle: period.title, action: #selector(selectPeriod(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = period.rawValue
+      item.state = model.menuPeriod == period ? .on : .off
+    }
+    return menu
+  }
+
+  @objc func toggleMenuCard(_ sender: NSMenuItem) {
+    guard let id = sender.representedObject as? String else { return }
+    model.showMenuCards(model.menuIDs.symmetricDifference([id]))
+  }
+  @objc func hideMenuCards() { model.showMenuCards([]) }
+  @objc func selectPeriod(_ sender: NSMenuItem) {
+    if let name = sender.representedObject as? String, let period = MenuPeriod(rawValue: name) {
+      model.setMenuPeriod(period)
+    }
+  }
+
   func updateStatus() {
-    guard UserDefaults.standard.bool(forKey: "ShowInMenuBar") else {
-      if let item = statusItem {
-        NSStatusBar.system.removeStatusItem(item)
-        statusItem = nil
-      }
-      return
+    let selected = model.cards.filter { model.menuIDs.contains($0.id) }
+    for id in Set(statusItems.keys).subtracting(selected.map(\.id)) {
+      if let item = statusItems.removeValue(forKey: id) { NSStatusBar.system.removeStatusItem(item) }
     }
-    if statusItem == nil {
-      statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    }
-    if let button = statusItem?.button {
-      button.image = NSImage(
-        systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: "LocalQuota"
-      )
-      button.imagePosition = .imageLeading
-      if let l = model.cx?.short, l.valid(model.now) {
-        button.title = " " + l.percentage
-      } else {
-        button.title = " —"
+    for card in selected {
+      if statusItems[card.id] == nil {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItems[card.id] = item
+        item.button?.image = card.image(size: 18)
+        item.button?.imagePosition = .imageLeading
+        item.button?.target = self
+        item.button?.action = #selector(openMenu(_:))
       }
-      button.toolTip = "LocalQuota · Codex 5 小时剩余"
-      button.target = self
-      button.action = #selector(openMenu)
+      guard let button = statusItems[card.id]?.button else { continue }
+      let pair = card.reading(in: model)
+      let short = pair?.short?.summary(model.now) ?? "—"
+      let week = pair?.week?.summary(model.now) ?? "—"
+      var tip = "\(card.title) · \(card.shortTitle)剩余 \(short) · 每周剩余 \(week)"
+      var warning: String?
+      switch card {
+      case .web(let row):
+        if let issue = model.webIssue(row) { warning = issue }
+        else if pair?.delayed(at: model.now, interval: model.interval) == true { warning = "同步延迟" }
+        else if let pair, pair.source != "web" { warning = "快照" }
+      case .gemini where pair != nil: warning = "快照"
+      case .antigravity where !model.online: warning = "离线"
+      case .claude where pair == nil: tip += " · 等待 Claude Code 额度"
+      default: break
+      }
+      button.title = " " + model.menuPeriod.text(pair, now: model.now) + (warning == nil ? "" : " ⚠︎")
+      if let warning { tip += " · " + warning }
+      if let pair {
+        let recorded = Date(timeIntervalSince1970: pair.at)
+        tip += " · " + recorded.formatted(date: .abbreviated, time: .shortened)
+      }
+      button.toolTip = tip
+      button.setAccessibilityLabel(tip)
     }
   }
-  @objc func openMenu() {
-    guard let button = statusItem?.button else { return }
+
+  @objc func openMenu(_ button: NSStatusBarButton) {
     let m = menu()
     var summary: [NSMenuItem] = []
     let now = Date().timeIntervalSince1970
@@ -254,6 +342,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let note = [model.webIssue(row), snapshot ? "快照" : nil, delayed ? "同步延迟" : nil].compactMap { $0 }
         .joined(separator: " · ")
       addSummary("Gemini · " + row.label, row.pair, period: "当前", issue: note.isEmpty ? nil : note)
+    }
+    if model.menuIDs.contains("claude") || model.visibleCards.contains(where: { $0.id == "claude" }) {
+      addSummary("Claude", model.claude, issue: model.claude == nil ? "等待 Claude Code 额度" : nil)
     }
     for (index, item) in summary.enumerated() { m.insertItem(item, at: index) }
     m.insertItem(.separator(), at: summary.count)
@@ -420,6 +511,35 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       a.messageText = bridgeError
     }
   }
+  @objc func claudeSetup() {
+    let alert = NSAlert()
+    alert.messageText = "接入 Claude Code 额度"
+    alert.informativeText = "接入会在 Claude Code 的 settings.json 中添加 statusLine，不覆盖已有的自定义状态栏。收到回复且账号提供额度后，仅在本机保存剩余额度、重置时间和记录时间。断开会移除此设置并清除 Claude 缓存。"
+    alert.addButton(withTitle: "接入")
+    alert.addButton(withTitle: "取消")
+    alert.addButton(withTitle: "断开接入")
+    NSApp.activate()
+    let response = alert.runModal()
+    guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn,
+      let script = Bundle.main.url(forResource: "claude_status", withExtension: "py") else { return }
+    let task = Process()
+    let output = Pipe()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    task.arguments = ["-I", "-B", script.path, response == .alertFirstButtonReturn ? "--enable" : "--disable"]
+    task.standardOutput = output
+    task.standardError = FileHandle.nullDevice
+    do {
+      try task.run()
+      let result = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      task.waitUntilExit()
+      if task.terminationStatus == 0 && response == .alertFirstButtonReturn {
+        model.showCards(Set(model.visibleCards.map(\.id)).union(["claude"]))
+      }
+      model.reloadWeb()
+      showError(result.isEmpty ? "未能更新 Claude Code 设置" : result.trimmingCharacters(in: .newlines))
+    } catch { showError("无法启动 Claude Code 设置脚本") }
+  }
+
   @objc func panelAccess() {
     let a = NSAlert()
     a.messageText = AXIsProcessTrusted() ? "辅助功能已授权" : "允许读取 Gemini 用量面板？"

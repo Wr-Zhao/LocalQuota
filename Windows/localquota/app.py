@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+from functools import lru_cache
 import os
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from PyQt5.QtCore import QFileSystemWatcher, QObject, QPoint, QRectF, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QAction,
     QApplication,
@@ -23,16 +24,16 @@ from PyQt5.QtWidgets import (
     QSystemTrayIcon,
 )
 
-from localquota import bridge_win, gemini_store, startup_win, usage_win
+from localquota import bridge_win, claude_status, gemini_store, startup_win, usage_win
 from localquota.dialogs import (
     DARK_DIALOG_STYLE,
     BindAccountDialog,
     DiagnoseDialog,
     ImportSnapshotDialog,
 )
-from localquota.models import Pair, WebAccount
-from localquota.paths import app_root, extension_dir
-from localquota.widget_view import COLOR_LOW, COLOR_MINT, LocalQuotaWindow
+from localquota.models import Pair, WebAccount, card_titles, reconcile_cards, visible_cards
+from localquota.paths import extension_dir
+from localquota.widget_view import COLOR_LOW, COLOR_MINT, GroupIconWidget, LocalQuotaWindow
 
 DARK_MENU_STYLE = """
 QMenu {
@@ -64,32 +65,54 @@ QMenu::separator {
 """
 
 
-def _build_tray_icon(pct: float | None = None) -> QIcon:
-    """Render a crisp circular gauge icon for the Windows system tray."""
+PERIODS = {"short": "短周期（5 小时或当前）", "week": "每周", "both": "短周期 / 每周"}
+
+
+def _load_claude(now: float) -> Pair | None:
+    try:
+        with claude_status.cache_path().open("rb") as cache:
+            raw = cache.read(4096)
+        if len(raw) >= 4096:
+            return None
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("source") != "claude":
+            return None
+        if type(data.get("at")) not in (int, float) or not 0 <= now - data["at"] <= 604800:
+            return None
+        limits = [data[k] for k in ("short", "week") if data.get(k) is not None]
+        if limits and all(isinstance(lim, dict)
+                          and type(lim.get("pct")) in (float, int) and 0 <= lim["pct"] <= 100
+                          and type(lim.get("reset")) in (float, int) and 0 < lim["reset"] < 1e11
+                          for lim in limits):
+            return Pair.from_dict(data)
+    except (OSError, ValueError, OverflowError, RecursionError):
+        pass
+    return None
+
+
+@lru_cache(maxsize=128)
+def _build_tray_icon(kind: str, percentages: tuple[int | None, ...] = ()) -> QIcon:
+    """Windows exposes a small square. Draw the provider and one or two quota bars."""
     icon = QIcon()
     for size in (16, 24, 32, 48):
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-
-        margin = max(2.0, size * 0.12)
-        rect = QRectF(margin, margin, size - 2 * margin, size - 2 * margin)
-        stroke = max(2.0, size * 0.14)
-
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(20, 27, 34, 235))
-        p.drawEllipse(rect)
-
-        ring_rect = rect.adjusted(stroke * 0.6, stroke * 0.6, -stroke * 0.6, -stroke * 0.6)
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(255, 255, 255, 45), stroke, Qt.SolidLine, Qt.RoundCap))
-        p.drawEllipse(ring_rect)
-
-        frac = 0.72 if pct is None else max(0.05, min(1.0, pct / 100.0))
-        color = COLOR_LOW if (pct is not None and pct <= 20.0) else COLOR_MINT
-        p.setPen(QPen(color, stroke, Qt.SolidLine, Qt.RoundCap))
-        p.drawArc(ring_rect, int(90 * 16), int(-360.0 * frac * 16))
+        p.scale(size / 18, size / 18)
+        p.save()
+        if percentages:
+            p.translate(1.3, -0.5)
+            p.scale(0.86, 0.86)
+        GroupIconWidget.draw_icon(p, kind)
+        p.restore()
+        for i, pct in enumerate(percentages):
+            width = 18 / len(percentages) - 1
+            x = 0.5 + i * (width + 1)
+            p.fillRect(QRectF(x, 15.3, width, 2.2), QColor(118, 126, 138))
+            if pct is not None:
+                p.fillRect(QRectF(x, 15.3, max(1, width * pct / 100), 2.2),
+                           COLOR_LOW if pct <= 20 else COLOR_MINT)
         p.end()
         icon.addPixmap(pm)
     return icon
@@ -136,7 +159,13 @@ class LocalQuotaController(QObject):
         self.notice: str = ""
         self.now: float = time.time()
         self.top: bool = bool(self._settings.get("always_on_top", False))
-        self.show_tray: bool = bool(self._settings.get("show_tray", True))
+        self.claude = _load_claude(self.now)
+        self._trays: dict[str, QSystemTrayIcon] = {}
+        self._settings.setdefault("tray_cards", ["codex"] if self._settings.get("show_tray", True) else [])
+        self._settings.setdefault("visible_cards", [])
+        self._settings.setdefault("tray_period", "short")
+        if not isinstance(self._settings["tray_period"], str) or self._settings["tray_period"] not in PERIODS:
+            self._settings["tray_period"] = "short"
 
         self._generation = 0
         self._worker: UsageWorker | None = None
@@ -154,10 +183,6 @@ class LocalQuotaController(QObject):
         self._render()
         self._restore_or_place_window()
         self.win.show()
-
-        # System tray icon
-        self._tray: QSystemTrayIcon | None = None
-        self._update_tray()
 
         # Timers
         directory = gemini_store.store_dir()
@@ -252,7 +277,16 @@ class LocalQuotaController(QObject):
             pass
 
     def _render(self) -> None:
+        cards = card_titles(self.accounts)
+        selection = self._settings["visible_cards"]
+        if selection != ["*"]:
+            selection = sorted(reconcile_cards(cards, selection))
+        tray = sorted(reconcile_cards(cards, self._settings["tray_cards"]))
+        if selection != self._settings["visible_cards"] or tray != self._settings["tray_cards"]:
+            self._settings.update(visible_cards=selection, tray_cards=tray, show_tray=bool(tray))
+            self._save_settings_safe()
         self.win.render_state(
+            selection=selection, claude=self.claude,
             codex=self.cx,
             antigravity=self.ag,
             online=self.online,
@@ -266,6 +300,7 @@ class LocalQuotaController(QObject):
             notice=self.notice,
             statuses={row.account: self._account_status(row) for row in self.accounts},
         )
+        self._update_tray(cards, tray)
 
     def _account_status(self, row: WebAccount) -> str | None:
         updated = max(row.issue_at, row.pair.at if row.pair else 0)
@@ -275,28 +310,48 @@ class LocalQuotaController(QObject):
         message, since = self._web_status.get(row.account, (None, 0))
         return message if updated < since else None
 
-    def _update_tray(self) -> None:
-        if not self.show_tray:
-            if self._tray is not None:
-                self._tray.hide()
-                self._tray.deleteLater()
-                self._tray = None
-            return
-
-        if self._tray is None:
-            self._tray = QSystemTrayIcon(self)
-            self._tray.activated.connect(self._on_tray_activated)
-            self._tray.show()
-
-        cx_pct = self.cx.short.pct if (self.cx and self.cx.short and self.cx.short.valid(self.now)) else None
-        self._tray.setIcon(_build_tray_icon(cx_pct))
-
-        short_text = self.cx.short.summary(self.now) if (self.cx and self.cx.short) else "—"
-        ag_text = self.ag.short.summary(self.now) if (self.ag and self.ag.short) else "—"
-        ag_note = "" if self.online else "（离线）"
-        self._tray.setToolTip(
-            f"LocalQuota\nCodex 5小时剩余: {short_text}\nAntigravity 5小时剩余: {ag_text}{ag_note}"
-        )
+    def _update_tray(self, cards: dict[str, str], selected: list[str]) -> None:
+        for key in self._trays.keys() - set(selected):
+            tray = self._trays.pop(key)
+            tray.hide()
+            tray.deleteLater()
+        rows = {"web:" + row.account: row for row in self.active_accounts}
+        values = {"codex": self.cx, "antigravity": self.ag, "claude": self.claude,
+                  "gemini": self.standalone if not self.bound else None}
+        period = self._settings["tray_period"]
+        for key, name in cards.items():
+            if key not in selected:
+                continue
+            tray = self._trays.get(key)
+            if tray is None:
+                tray = self._trays[key] = QSystemTrayIcon(self)
+                tray.activated.connect(self._on_tray_activated)
+            row = rows.get(key)
+            kind = "gemini" if row else key
+            pair = row.pair if row else values[key]
+            windows = []
+            if period != "week":
+                windows.append(("当前" if kind == "gemini" else "5 小时", pair.short if pair else None))
+            if period != "short":
+                windows.append(("每周", pair.week if pair else None))
+            percentages = tuple(round(lim.pct) if lim and lim.valid(self.now) and 0 <= lim.pct <= 100 else None
+                                for _, lim in windows)
+            tray.setIcon(_build_tray_icon(kind, percentages))
+            lines = [f"LocalQuota · {name}"]
+            lines.extend(f"{title}剩余 {lim.summary(self.now) if lim else '—'}" for title, lim in windows)
+            if key == "antigravity" and not self.online:
+                lines.append("离线")
+            elif row:
+                issue = self._account_status(row) or row.issue
+                if issue:
+                    lines.append(issue)
+                elif pair and pair.delayed(self.now, self.interval):
+                    lines.append("同步延迟")
+            elif key == "claude" and pair is None:
+                lines.append("等待 Claude Code 额度")
+            tray.setToolTip("\n".join(lines))
+            if not tray.isVisible():
+                tray.show()
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
@@ -314,9 +369,10 @@ class LocalQuotaController(QObject):
     # ------------------------------------------------------------------
     def _cache_changed(self):
         self.accounts = gemini_store.load_accounts()
+        self.bound = gemini_store.is_bound()
         self.now = time.time()
+        self.claude = _load_claude(self.now)
         self._render()
-        self._update_tray()
 
     def _replay_local(self):
         if self._pending_local:
@@ -330,6 +386,7 @@ class LocalQuotaController(QObject):
         round_id = self._generation
         self.busy = True
         self.now = time.time()
+        self.claude = _load_claude(self.now)
         self._render()
 
         self._watchdog_timer.start(21_000)
@@ -346,7 +403,6 @@ class LocalQuotaController(QObject):
         self.busy = False
         self.online = False
         self._render()
-        self._update_tray()
 
         self._replay_local()
 
@@ -371,7 +427,6 @@ class LocalQuotaController(QObject):
         self.now = time.time()
         self.busy = False
         self._render()
-        self._update_tray()
 
         self._replay_local()
 
@@ -485,7 +540,6 @@ class LocalQuotaController(QObject):
                 self._web_status[row.account] = (message, start)
         self.requested = False
         self._render()
-        self._update_tray()
         self._notice_timer.start(3000)
 
     def _clear_notice(self) -> None:
@@ -528,6 +582,8 @@ class LocalQuotaController(QObject):
                     period="当前",
                     note=" · ".join(parts) if parts else None,
                 )
+            if "claude" in self._trays or "claude" in visible_cards(card_titles(self.accounts), self._settings["visible_cards"]):
+                _add_summary("Claude", self.claude)
             menu.addSeparator()
 
         act_refresh = menu.addAction("立即刷新")
@@ -541,10 +597,7 @@ class LocalQuotaController(QObject):
 
         menu.addSeparator()
 
-        act_tray = menu.addAction("在系统托盘显示图标")
-        act_tray.setCheckable(True)
-        act_tray.setChecked(self.show_tray)
-        act_tray.triggered.connect(self._toggle_tray)
+        self._add_display_menus(menu)
 
         act_login = menu.addAction("开机登录时启动")
         act_login.setCheckable(True)
@@ -565,12 +618,14 @@ class LocalQuotaController(QObject):
         act_ag = menu.addAction("打开 Antigravity")
         act_ag.triggered.connect(self._open_antigravity)
 
+        menu.addAction("设置 Claude Code…").triggered.connect(self._claude_setup)
+
         act_bind = menu.addAction("添加或更新 Gemini 账号…")
         act_bind.triggered.connect(self._bind_web_account)
 
         if self.accounts:
             for row in self.accounts:
-                act = menu.addAction(f"显示并同步 · {row.label}  (u/{row.slot})")
+                act = menu.addAction(f"同步 · {row.label}  (u/{row.slot})")
                 act.setCheckable(True)
                 act.setChecked(row.enabled)
                 act.triggered.connect(lambda _c=False, k=row.account: self._toggle_account(k))
@@ -619,11 +674,90 @@ class LocalQuotaController(QObject):
         self._save_settings_safe()
         self._apply_window_flags(initial=False)
 
-    def _toggle_tray(self) -> None:
-        self.show_tray = not self.show_tray
-        self._settings["show_tray"] = self.show_tray
+    def _add_display_menus(self, menu: QMenu) -> None:
+        cards = card_titles(self.accounts)
+        visible = visible_cards(cards, self._settings["visible_cards"])
+        selected = set(self._settings["tray_cards"])
+        desktop = menu.addMenu("显示内容")
+        tray = menu.addMenu("系统托盘显示")
+        for key, name in cards.items():
+            icon = _build_tray_icon("gemini" if key.startswith("web:") else key)
+            act = desktop.addAction(icon, "只看 " + name)
+            act.triggered.connect(lambda _checked, k=key: self._set_cards({k}))
+            act = tray.addAction(name)
+            act.setCheckable(True)
+            act.setChecked(key in selected)
+            act.triggered.connect(lambda _checked, k=key: self._set_tray(selected ^ {k}))
+        desktop.addSeparator()
+        desktop.addAction("自由组合").setEnabled(False)
+        for key, name in cards.items():
+            act = desktop.addAction(name)
+            act.setCheckable(True)
+            act.setChecked(key in visible)
+            act.setEnabled(visible != {key})
+            act.triggered.connect(lambda _checked, k=key: self._set_cards(visible ^ {k}))
+        desktop.addSeparator()
+        desktop.addAction("显示全部").triggered.connect(lambda: self._set_cards(set(cards)))
+        desktop.addAction("恢复默认（收起 Claude）").triggered.connect(
+            lambda: self._set_cards(set(cards) - {"claude"}))
+        tray.addAction("全部隐藏").triggered.connect(lambda: self._set_tray(set()))
+        tray.addSeparator()
+        tray.addAction("显示周期").setEnabled(False)
+        for period, title in PERIODS.items():
+            act = tray.addAction(title)
+            act.setCheckable(True)
+            act.setChecked(period == self._settings["tray_period"])
+            act.triggered.connect(lambda _checked, p=period: self._set_tray(selected, p))
+
+    def _set_cards(self, ids: set[str]) -> None:
+        cards = set(card_titles(self.accounts))
+        chosen = cards & ids
+        if not chosen:
+            return
+        if chosen == cards:
+            selection = ["*"]
+        elif chosen == cards - {"claude"}:
+            selection = []
+        else:
+            selection = sorted(chosen)
+        self._settings["visible_cards"] = selection
         self._save_settings_safe()
-        self._update_tray()
+        self._render()
+
+    def _set_tray(self, ids: set[str], period: str | None = None) -> None:
+        if period in PERIODS:
+            self._settings["tray_period"] = period
+        self._settings.update(tray_cards=sorted(ids), show_tray=bool(ids))
+        self._save_settings_safe()
+        self._render()
+
+    def _claude_setup(self) -> None:
+        box = QMessageBox(self.win)
+        box.setWindowTitle("接入 Claude Code 额度")
+        box.setText("接入会在 Claude Code 的 settings.json 中添加 statusLine，不覆盖已有的自定义状态栏。"
+                    "收到回复且账号提供额度后，仅在本机保存剩余额度、重置时间和记录时间。"
+                    "断开会移除此设置并清除 Claude 缓存。")
+        box.setStyleSheet(DARK_DIALOG_STYLE)
+        connect = box.addButton("接入", QMessageBox.AcceptRole)
+        cancel = box.addButton("取消", QMessageBox.RejectRole)
+        disconnect = box.addButton("断开接入", QMessageBox.DestructiveRole)
+        box.setDefaultButton(cancel)
+        box.exec_()
+        if box.clickedButton() not in (connect, disconnect):
+            return
+        enable = box.clickedButton() is connect
+        try:
+            message = claude_status.configure(enable)
+        except ValueError as error:
+            self._show_error(str(error))
+            return
+        except OSError:
+            self._show_error("无法更新 Claude Code 设置，请检查文件权限。")
+            return
+        if enable:
+            self._set_cards(visible_cards(card_titles(self.accounts), self._settings["visible_cards"]) | {"claude"})
+        self._cache_changed()
+        QMessageBox.information(self.win, "Claude Code", message)
 
     def _toggle_login(self) -> None:
         try:
@@ -671,7 +805,6 @@ class LocalQuotaController(QObject):
             self.standalone = None
         self._render()
         self._ensure_on_screen()
-        self._update_tray()
         self.refresh()
 
     def _bind_web_account(self) -> None:
@@ -722,13 +855,11 @@ class LocalQuotaController(QObject):
             self.standalone = dlg.parsed_pair
             self.now = time.time()
             self._render()
-            self._update_tray()
 
     def _clear_snapshot(self) -> None:
         gemini_store.clear_snapshot()
         self.standalone = None
         self._render()
-        self._update_tray()
 
     def _show_error(self, message: str) -> None:
         box = QMessageBox(self.win)
@@ -738,8 +869,8 @@ class LocalQuotaController(QObject):
         box.exec_()
 
     def _quit(self) -> None:
-        if self._tray is not None:
-            self._tray.hide()
+        for tray in self._trays.values():
+            tray.hide()
         self._app.quit()
 
 
