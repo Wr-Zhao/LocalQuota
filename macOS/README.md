@@ -91,7 +91,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 
 1. 右键桌面小组件，选择 **在访达中显示浏览器扩展**。访达会选中 LocalQuota 自带的 `extension` 文件夹，先保留这个窗口。
 2. 在 Chrome 右上角点击 **⋮ → 扩展程序 → 管理扩展程序**，开启 **开发者模式**，点击 **加载已解压的扩展程序**。
-3. 在弹出的窗口中，**选中整个 `extension` 文件夹**，点击 **选择** 或 **打开**。可以从访达把刚才选中的文件夹拖到这个窗口定位，也可以按名称搜索 `extension`。无需输入路径，也不用单独选择里面的 `manifest.json`。
+3. 在弹出的窗口中，**选中整个 `extension` 文件夹**，点击 **选择** 或 **打开**。可以把访达中选中的文件夹拖到这个窗口定位。若看到灰色的 `LocalQuota`，它是应用包，无法直接选择。也可以在个人主目录的「应用程序」中打开 **LocalQuota - Chrome extension** 快捷入口，确认里面有 `manifest.json` 后选择该文件夹。无需输入路径，也不用单独选择里面的 `manifest.json`。
 4. 在 Chrome 的扩展程序菜单中点击 **LocalQuota · Gemini 用量**。图标显示 `✓` 后，小组件通常会在一分钟内显示「网页同步」和更新时间。
 
 同一浏览器用户配置只需加载一次。以后点击小组件右上角的 `↻` 即可请求同步。升级 LocalQuota 后，请在扩展管理页重新加载扩展。
@@ -149,7 +149,7 @@ A lightweight, local-first macOS desktop widget for Codex, Antigravity, and mult
 - **完整卸载**
   1. 右键小组件 → **停用同步并移除所有账号…**（会自动注销本机连接器）
   2. 在浏览器扩展管理页移除 LocalQuota 扩展
-  3. 取消 **登录时启动**，退出小组件并删除 `~/Applications/LocalQuota.app`
+  3. 取消 **登录时启动**，退出小组件并删除 `~/Applications/LocalQuota.app` 和安装器创建的 `LocalQuota - Chrome extension` 快捷入口
   4. 如需彻底清空残余快照，删除 `~/Library/Application Support/LocalQuota/`
 
 ### 开发与回归测试

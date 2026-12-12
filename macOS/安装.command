@@ -35,6 +35,13 @@ for pid in $(pgrep -x -u "$(id -u)" LocalQuota || true); do
     fi
 done
 /usr/bin/python3 -I -B install_app.py "$out/LocalQuota.app" "$app"
+shortcut="$HOME/Applications/LocalQuota - Chrome extension"
+target="LocalQuota.app/Contents/Resources/extension"
+if [[ ! -e "$shortcut" && ! -L "$shortcut" ]]; then
+    ln -s "$target" "$shortcut" || echo "未创建扩展入口，可右键小组件在访达中显示浏览器扩展。"
+elif [[ ! -L "$shortcut" || "$(readlink "$shortcut")" != "$target" ]]; then
+    echo "已有同名项目，已保留。请右键小组件在访达中显示浏览器扩展。"
+fi
 echo "登录 Mac 后自动启动？输入 y 开启，直接回车保持原设置。"
 read -r answer
 if [[ "$answer" == "y" || "$answer" == "Y" ]]; then bash login.sh enable; fi

@@ -27,10 +27,25 @@ jobs:
         run: ./Windows/build-portable.ps1
       - name: Archive macOS with executable modes
         shell: bash
-        run: git archive --prefix=LocalQuota-macOS/ -o LocalQuota-macOS.zip HEAD:macOS
-      - name: Publish v1.4.7
+        run: |
+          git -c core.autocrlf=false archive --prefix=LocalQuota-macOS/ -o LocalQuota-macOS.zip HEAD:macOS
+          python - <<'PYTHON'
+          import subprocess, zipfile
+          with zipfile.ZipFile('LocalQuota-macOS.zip') as archive:
+              for item in archive.infolist():
+                  if item.is_dir():
+                      continue
+                  path = item.filename.split('/', 1)[1]
+                  if archive.read(item) != subprocess.check_output(['git', 'cat-file', 'blob', 'HEAD:macOS/' + path]):
+                      raise SystemExit('Unexpected changes in ' + path)
+              for name in ('安装.command', 'native-host', 'build.sh', 'login.sh'):
+                  info = archive.getinfo('LocalQuota-macOS/' + name)
+                  if not (info.external_attr >> 16) & 0o100 or b'\r\n' in archive.read(info):
+                      raise SystemExit('Invalid executable: ' + name)
+          PYTHON
+      - name: Publish v1.4.8
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release create v1.4.7 LocalQuota-Windows-x64.zip LocalQuota-macOS.zip --target "$GITHUB_SHA" --title 'LocalQuota 1.4.7 · 双平台统一入口与窗口切换' --notes 'Windows 和 macOS 的源码与指南现已分目录整理，安装包内仍可直接找到启动或安装文件。单击小组件将它移到前面，点击其他窗口即可覆盖它。需要持续置顶时请右键选择「窗口置顶」。刷新箭头只转一圈，账号同步继续在后台运行。扩展兼容带 Pro、Plus、Ultra 后缀的账号标签。升级后请重新加载 LocalQuota 扩展。Windows 10/11 x64：下载 LocalQuota-Windows-x64.zip，完整解压，双击「启动 LocalQuota.vbs」。内含 Python、PyQt5 与浏览器扩展。macOS 14+：下载 LocalQuota-macOS.zip，解压后双击「安装.command」。'
+          gh release create v1.4.8 LocalQuota-Windows-x64.zip LocalQuota-macOS.zip --target "$GITHUB_SHA" --title 'LocalQuota 1.4.8 · Mac 安装包修复与浏览器扩展入口' --notes '修复 Mac 安装脚本的换行符，新增指向内置扩展的 LocalQuota - Chrome extension 快捷入口。单击小组件将它移到前面，点击其他窗口即可覆盖它。需要持续置顶时请右键选择「窗口置顶」。刷新箭头只转一圈，账号同步继续在后台运行。扩展兼容带 Pro、Plus、Ultra 后缀的账号标签。升级后请重新加载 LocalQuota 扩展。Windows 10/11 x64：下载 LocalQuota-Windows-x64.zip，完整解压，双击「启动 LocalQuota.vbs」。内含 Python、PyQt5 与浏览器扩展。macOS 14+：下载 LocalQuota-macOS.zip，解压后双击「安装.command」。'
